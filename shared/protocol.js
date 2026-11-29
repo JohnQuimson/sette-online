@@ -8,16 +8,22 @@
 export const S = {
    WELCOME: 'welcome', // { seat } — il tuo posto al tavolo
    LOBBY: 'lobby', // { players: [{ seat, name, online, host }], phase }
+   GAME: 'game', // { view } — la partita vista dal tuo posto (vedi viewFor in game.js)
    ERROR: 'error', // { code, message }
 };
 
-/** Messaggi dall'app al server (fasi successive: dichiarazioni, carte giocate, …) */
-export const C = {};
+/** Messaggi dall'app al server */
+export const C = {
+   START: 'start', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori
+   BID: 'bid', // { value } — dichiarazione
+   PLAY: 'play', // { card: { suit, value } } — carta giocata
+};
 
 export const ERRORS = {
    ROOM_FULL: 'room_full',
    GAME_STARTED: 'game_started',
    BAD_REQUEST: 'bad_request',
+   NOT_ALLOWED: 'not_allowed', // azione non permessa (fuori turno, carta non valida, …)
 };
 
 export const ROOM_CODE_LENGTH = 4;

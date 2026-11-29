@@ -1,0 +1,212 @@
+// Macchina a stati della partita (vedi REGOLE.md). Funzioni pure: nessuna rete, nessun salvataggio.
+//
+//   startGame(playerCount)            → stato iniziale (prima mano già distribuita, si dichiara)
+//   applyAction(state, seat, action)  → { state } oppure { error }
+//   viewFor(state, seat)              → ciò che quel giocatore può vedere (mai le carte degli altri)
+//
+// Lo stato completo resta sul server. Ai giocatori si manda solo viewFor().
+//
+// Fasi: 'bidding' (dichiarazioni) → 'playing' (prese) → di nuovo 'bidding' con la mano dopo, oppure 'finished'.
+// Dopo l'ultima presa di una mano i punti sono assegnati subito e la nuova mano è già distribuita:
+// `lastHand` conserva il riepilogo della mano appena chiusa, `lastTrick` l'ultima presa.
+
+import { HANDS, createDeck, MIN_PLAYERS, MAX_PLAYERS } from './cards.js';
+import {
+   nextSeat,
+   dealerOf,
+   bidOrder,
+   shuffle,
+   deal,
+   forbiddenDealerBid,
+   isValidBid,
+   playableCards,
+   canPlay,
+   trickWinner,
+   handScore,
+   ranking,
+} from './rules.js';
+
+export const ACTIONS = { BID: 'bid', PLAY: 'play' };
+
+const sum = (list) => list.reduce((a, b) => a + b, 0);
+const sameCard = (a, b) => a.suit === b.suit && a.value === b.value;
+
+// ---------- Creazione ----------
+
+/** Nuova partita. `firstDealer` è il dealer della prima mano. */
+export function startGame(playerCount, { firstDealer = 0, random = Math.random } = {}) {
+   if (!Number.isInteger(playerCount) || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS) {
+      throw new Error(`Servono da ${MIN_PLAYERS} a ${MAX_PLAYERS} giocatori`);
+   }
+   return dealHand(
+      {
+         playerCount,
+         firstDealer,
+         handIndex: 0,
+         totals: Array(playerCount).fill(0),
+         history: [], // un elemento per mano chiusa: { bids, taken, points }
+         lastHand: null,
+         lastTrick: null,
+      },
+      random,
+   );
+}
+
+/** Distribuisce la mano `state.handIndex` e apre le dichiarazioni. */
+function dealHand(state, random) {
+   const { playerCount, handIndex } = state;
+   const cards = HANDS[handIndex];
+   const dealer = dealerOf(state.firstDealer, handIndex, playerCount);
+   const { hands, trump } = deal(shuffle(createDeck(playerCount), random), playerCount, dealer, cards);
+   return {
+      ...state,
+      phase: 'bidding',
+      cards,
+      dealer,
+      trump,
+      hands,
+      bids: Array(playerCount).fill(null),
+      taken: Array(playerCount).fill(0),
+      trick: [], // carte sul tavolo, nell'ordine di gioco: [{ seat, card }]
+      leader: nextSeat(dealer, playerCount), // chi apre la presa in corso
+   };
+}
+
+// ---------- Turni ----------
+
+/** Di chi è il turno adesso (null a partita finita). */
+export function currentTurn(state) {
+   if (state.phase === 'bidding') {
+      const order = bidOrder(state.dealer, state.playerCount);
+      return order.find((seat) => state.bids[seat] === null) ?? null;
+   }
+   if (state.phase === 'playing') return (state.leader + state.trick.length) % state.playerCount;
+   return null;
+}
+
+/** Numero vietato al dealer, se tocca a lui dichiarare (altrimenti null). */
+export function forbiddenBidFor(state, seat) {
+   if (state.phase !== 'bidding' || seat !== state.dealer || currentTurn(state) !== seat) return null;
+   return forbiddenDealerBid(state.cards, sum(state.bids.filter((b) => b !== null)));
+}
+
+// ---------- Azioni ----------
+
+/**
+ * Applica un'azione di un giocatore. Non modifica `state`.
+ * @param {{type:'bid', value:number}|{type:'play', card:{suit:string,value:string}}} action
+ * @returns {{ state: object } | { error: string }}
+ */
+export function applyAction(state, seat, action, { random = Math.random } = {}) {
+   if (state.phase === 'finished') return { error: 'La partita è finita.' };
+   if (!action || typeof action !== 'object') return { error: 'Azione non valida.' };
+   if (currentTurn(state) !== seat) return { error: 'Non è il tuo turno.' };
+
+   if (action.type === ACTIONS.BID) return bid(state, seat, action.value);
+   if (action.type === ACTIONS.PLAY) return play(state, seat, action.card, random);
+   return { error: 'Azione non valida.' };
+}
+
+function bid(state, seat, value) {
+   if (state.phase !== 'bidding') return { error: 'Ora non si dichiara.' };
+   const isDealer = seat === state.dealer;
+   const othersTotal = sum(state.bids.filter((b) => b !== null));
+   if (!isValidBid(value, state.cards, { isDealer, othersTotal })) {
+      return {
+         error:
+            isDealer && Number.isInteger(value) && value >= 0 && value <= state.cards
+               ? `Da dealer non puoi dichiarare ${value}.`
+               : 'Dichiarazione non valida.',
+      };
+   }
+
+   const bids = [...state.bids];
+   bids[seat] = value;
+   const everyoneBid = bids.every((b) => b !== null);
+   return { state: { ...state, bids, phase: everyoneBid ? 'playing' : 'bidding' } };
+}
+
+function play(state, seat, card, random) {
+   if (state.phase !== 'playing') return { error: 'Ora non si gioca.' };
+   if (!card || typeof card.suit !== 'string' || typeof card.value !== 'string') return { error: 'Carta non valida.' };
+
+   const hand = state.hands[seat];
+   const owned = hand.find((c) => sameCard(c, card));
+   if (!owned) return { error: 'Non hai questa carta.' };
+   const leadSuit = state.trick[0]?.card.suit;
+   if (!canPlay(hand, owned, leadSuit)) return { error: 'Devi rispondere al seme.' };
+
+   const hands = state.hands.map((h, s) => (s === seat ? h.filter((c) => c !== owned) : h));
+   const trick = [...state.trick, { seat, card: owned }];
+   const next = { ...state, hands, trick };
+
+   if (trick.length < state.playerCount) return { state: next };
+   return { state: closeTrick(next, random) };
+}
+
+/** Tutti hanno giocato: assegna la presa e, se le carte sono finite, chiude la mano. */
+function closeTrick(state, random) {
+   const winner = trickWinner(state.trick, state.trump.suit);
+   const taken = state.taken.map((n, seat) => (seat === winner ? n + 1 : n));
+   const closed = {
+      ...state,
+      taken,
+      leader: winner,
+      trick: [],
+      lastTrick: { plays: state.trick, winner },
+   };
+   return state.hands[0].length > 0 ? closed : closeHand(closed, random);
+}
+
+function closeHand(state, random) {
+   const points = state.bids.map((b, seat) => handScore(b, state.taken[seat]));
+   const summary = { handIndex: state.handIndex, bids: state.bids, taken: state.taken, points };
+   const closed = {
+      ...state,
+      totals: state.totals.map((t, seat) => t + points[seat]),
+      history: [...state.history, summary],
+      lastHand: summary,
+   };
+
+   if (state.handIndex + 1 >= HANDS.length) {
+      return { ...closed, phase: 'finished', hands: closed.hands.map(() => []), trump: null };
+   }
+   return dealHand({ ...closed, handIndex: state.handIndex + 1 }, random);
+}
+
+// ---------- Cosa vede ciascun giocatore ----------
+
+/**
+ * Vista per il posto `seat`: tutto ciò che è pubblico al tavolo più le sue carte.
+ * Mai le mani degli altri e mai il resto del mazzo.
+ */
+export function viewFor(state, seat) {
+   const turn = currentTurn(state);
+   const myTurn = turn === seat;
+   const hand = state.hands[seat] ?? [];
+   const leadSuit = state.trick[0]?.card.suit;
+
+   return {
+      phase: state.phase,
+      playerCount: state.playerCount,
+      handIndex: state.handIndex,
+      handsTotal: HANDS.length,
+      cards: state.cards,
+      dealer: state.dealer,
+      trump: state.trump,
+      turn,
+      seat,
+      hand,
+      playable: state.phase === 'playing' && myTurn ? playableCards(hand, leadSuit) : [],
+      forbiddenBid: forbiddenBidFor(state, seat),
+      bids: state.bids,
+      taken: state.taken,
+      handSizes: state.hands.map((h) => h.length),
+      trick: state.trick,
+      lastTrick: state.lastTrick,
+      lastHand: state.lastHand,
+      totals: state.totals,
+      history: state.history,
+      ranking: state.phase === 'finished' ? ranking(state.totals) : null,
+   };
+}

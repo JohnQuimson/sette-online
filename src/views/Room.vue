@@ -1,7 +1,8 @@
 <script setup>
 import { ref, computed, onBeforeUnmount } from 'vue';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
-import { S, cleanName, MAX_NAME_LENGTH } from '@shared/protocol.js';
+import { S, C, cleanName, MAX_NAME_LENGTH } from '@shared/protocol.js';
+import Game from '@/components/Game.vue';
 import { connectRoom } from '@/lib/room.js';
 import { getSavedName, saveName } from '@/lib/identity.js';
 
@@ -12,6 +13,7 @@ const joined = ref(false);
 const status = ref('idle'); // idle | connecting | open | closed
 const mySeat = ref(null);
 const players = ref([]);
+const game = ref(null); // la partita vista dal mio posto, quando è iniziata
 const error = ref(null);
 const copied = ref(false);
 
@@ -21,6 +23,7 @@ const shareUrl = computed(() => `${location.origin}/r/${props.code}`);
 const onlineCount = computed(() => players.value.filter((p) => p.online).length);
 const missing = computed(() => Math.max(0, MIN_PLAYERS - players.value.length));
 const emptySeats = computed(() => Math.max(0, MAX_PLAYERS - players.value.length));
+const isHost = computed(() => mySeat.value === 0);
 
 function handleMessage(msg) {
    if (msg.type === S.WELCOME) {
@@ -28,10 +31,21 @@ function handleMessage(msg) {
       error.value = null;
    } else if (msg.type === S.LOBBY) {
       players.value = msg.players;
+   } else if (msg.type === S.GAME) {
+      game.value = msg.view;
+      error.value = null;
    } else if (msg.type === S.ERROR) {
       error.value = msg.message;
    }
 }
+
+function send(message) {
+   socket?.send(JSON.stringify(message));
+}
+
+const startGame = () => send({ type: C.START });
+const bid = (value) => send({ type: C.BID, value });
+const playCard = (card) => send({ type: C.PLAY, card: { suit: card.suit, value: card.value } });
 
 function join() {
    const name = cleanName(nameInput.value);
@@ -107,7 +121,9 @@ onBeforeUnmount(() => socket?.close());
             {{ status === 'closed' ? 'Connessione persa, riprovo…' : 'Mi collego alla stanza…' }}
          </p>
 
-         <section class="panel" aria-labelledby="players-title">
+         <Game v-if="game" :view="game" :players="players" @bid="bid" @play="playCard" />
+
+         <section v-else class="panel" aria-labelledby="players-title">
             <div class="panel-head">
                <h2 id="players-title">Giocatori</h2>
                <span class="muted">{{ onlineCount }} online · {{ players.length }}/{{ MAX_PLAYERS }}</span>
@@ -130,8 +146,17 @@ onBeforeUnmount(() => socket?.close());
                <template v-if="missing > 0">
                   Servono almeno {{ MIN_PLAYERS }} giocatori: ne mancano {{ missing }}.
                </template>
-               <template v-else>Ci siete! L'avvio della partita arriva nella prossima fase.</template>
+               <template v-else-if="isHost">Ci siete tutti? Avvia la partita.</template>
+               <template v-else>Aspettiamo che {{ players[0]?.name }} avvii la partita.</template>
             </p>
+            <button
+               v-if="isHost && missing === 0"
+               type="button"
+               class="btn btn-primary btn-lg start"
+               @click="startGame"
+            >
+               Avvia la partita
+            </button>
          </section>
       </template>
    </main>
@@ -265,5 +290,10 @@ onBeforeUnmount(() => socket?.close());
 .hint {
    margin: 14px 0 0;
    font-size: 0.9rem;
+}
+
+.start {
+   width: 100%;
+   margin-top: 14px;
 }
 </style>

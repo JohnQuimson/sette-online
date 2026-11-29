@@ -45,11 +45,14 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
 2. **Fase 1 · Regole in codice** ✅ — [shared/rules.js](shared/rules.js), testate in
    [shared/rules.test.js](shared/rules.test.js): posti e dealer, mescolare e distribuire con la briscola scoperta,
    dichiarazioni con il vincolo del dealer, carte giocabili, vincitore della presa, punteggio e classifica.
-3. **Fase 2 · Prototipo giocabile** (prossima) — l'host avvia la partita (minimo 4), una mano completa:
-   dichiarazioni → prese → punti, con interfaccia minima. Conviene prima una macchina a stati pura in `shared/`
-   (`game.js`: stato + azione → nuovo stato, più la vista per ciascun giocatore), testata senza rete, e poi
-   collegarla a `server/room.js`.
-4. **Fase 3 · Partita completa** — 14 mani, tabellone, classifica finale, riconnessione a metà mano,
+3. **Fase 2 · Prototipo giocabile** ✅ — macchina a stati pura in [shared/game.js](shared/game.js)
+   (`startGame`, `applyAction`, `viewFor`), testata in [shared/game.test.js](shared/game.test.js) con partite complete
+   da 4 a 7 giocatori. Collegata a [server/room.js](server/room.js): l'host avvia (minimo 4), il server manda a
+   ciascuno solo la sua vista. Interfaccia minima in [src/components/Game.vue](src/components/Game.vue):
+   dichiarazioni con un tocco, carte da toccare, tabellone. Provata con 4 client reali su `wrangler dev`.
+   Il motore gioca già tutte le 14 mani e la classifica; la Fase 3 è soprattutto collaudo e rifinitura.
+4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
+   (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).
 5. **Fase 4 · Rifinitura** — grafica nello stile del segnapunti, carte grandi da toccare,
    carte non giocabili ingrigite, animazione della presa, "tocca a te" evidente.
