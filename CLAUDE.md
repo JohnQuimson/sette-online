@@ -1,0 +1,71 @@
+# Sette online — contesto per Claude
+
+Versione multiplayer online di **Sette**, il gioco di carte a prese che John gioca con gli amici.
+Ognuno gioca dal proprio dispositivo (soprattutto iPad e telefoni), entrando in una stanza privata tramite link.
+Niente account e niente ricerca di giocatori. Per parlare usano una chiamata a parte (WhatsApp/Discord).
+
+- **Regole del gioco:** [REGOLE.md](REGOLE.md). È il riferimento unico: il motore deve rispettarle tutte.
+- **Progetto fratello:** `../sette-game`, il segnapunti (Vue 3 + Pinia + Bootstrap, PWA su Vercel) usato
+  con le carte vere. Da lì si copiano i pezzi utili (tabellone, punteggio, stile), senza dipendere da quel repo.
+- **Vecchio tentativo:** `../sette-multiplayer` (Express + Socket.io) è archiviato. Non riprenderlo:
+  mandava le carte di tutti a tutti e non gestiva i rientri.
+- Lingua: John scrive in italiano. Rispondi in italiano; anche commenti e testi dell'interfaccia sono in italiano.
+
+## Architettura
+
+```
+App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (server/) → Durable Object "Room"
+```
+
+- **Un solo Worker Cloudflare** (piano gratuito) serve sia l'app (`dist/`, come assets) sia le stanze.
+  Configurazione: [wrangler.jsonc](wrangler.jsonc).
+- **Ogni stanza è un Durable Object** ([server/room.js](server/room.js)), costruito con `partyserver`.
+  È autoritativo: tiene lo stato completo (mazzo, mani, turni, punti), valida ogni azione e
+  invia a ciascun giocatore **solo ciò che può vedere** (mai le carte degli altri, mai i token).
+  Lo stato è salvato in `ctx.storage` e la stanza usa l'ibernazione.
+- **Identità:** ogni dispositivo ha un token segreto casuale in localStorage ([src/lib/identity.js](src/lib/identity.js)),
+  inviato come query alla connessione. Con lo stesso token si rientra al proprio posto.
+- **Codice condiviso** in [shared/](shared/): regole come funzioni pure, usate da server e client
+  e coperte da test (Vitest). Il protocollo dei messaggi è in [shared/protocol.js](shared/protocol.js).
+- **Nessun database** per ora. In futuro, per lo storico delle partite, si può usare Cloudflare D1.
+
+## Comandi
+
+- `npm run dev`: Vite su :5173, che inoltra `/parties` a `wrangler dev` su :8787. Apri più schede per
+  simulare più giocatori. Ogni scheda condivide lo stesso token (stesso localStorage); per avere giocatori
+  diversi usa finestre in incognito o profili/browser diversi.
+- `npm test`: test delle regole.
+- `npm run deploy`: build e pubblicazione su Cloudflare. Richiede `npx wrangler login` la prima volta.
+- Stile: Prettier (`.prettierrc`: 3 spazi, apici singoli, 120 colonne). Esegui `npm run format`.
+
+## Piano di lavoro
+
+1. **Fase 0 · Scaffolding** ✅ — sala d'attesa funzionante: crea stanza, link da condividere,
+   giocatori online, rientro con lo stesso posto, tema chiaro/scuro.
+2. **Fase 1 · Regole in codice** ✅ — [shared/rules.js](shared/rules.js), testate in
+   [shared/rules.test.js](shared/rules.test.js): posti e dealer, mescolare e distribuire con la briscola scoperta,
+   dichiarazioni con il vincolo del dealer, carte giocabili, vincitore della presa, punteggio e classifica.
+3. **Fase 2 · Prototipo giocabile** (prossima) — l'host avvia la partita (minimo 4), una mano completa:
+   dichiarazioni → prese → punti, con interfaccia minima. Conviene prima una macchina a stati pura in `shared/`
+   (`game.js`: stato + azione → nuovo stato, più la vista per ciascun giocatore), testata senza rete, e poi
+   collegarla a `server/room.js`.
+4. **Fase 3 · Partita completa** — 14 mani, tabellone, classifica finale, riconnessione a metà mano,
+   prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).
+5. **Fase 4 · Rifinitura** — grafica nello stile del segnapunti, carte grandi da toccare,
+   carte non giocabili ingrigite, animazione della presa, "tocca a te" evidente.
+
+## Pubblicazione
+
+- Online su **https://sette-online.sette-online.workers.dev** (Cloudflare Workers, account di John,
+  piano gratuito). `npm run deploy` pubblica la versione corrente.
+- Non dare ancora il link agli amici: per ora c'è solo la sala d'attesa.
+
+## Preferenze di John
+
+- Usa l'app soprattutto da **iPad** (anche in orizzontale) e dal telefono: target tattili grandi,
+  e il layout deve funzionare da 375px a 1200px.
+- Stile "Sera": dark predefinito con accento arancione `#ff8a3d`, font Space Grotesk, tema chiaro opzionale
+  (token in [src/theme.css](src/theme.css)).
+- Ama le interazioni immediate: un tocco su un numero salva e passa al prossimo, senza pulsanti Avanti/Indietro.
+  Le azioni secondarie vanno come link di testo, non come pulsanti.
+- Fai commit solo quando lo chiede.

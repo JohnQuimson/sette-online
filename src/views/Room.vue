@@ -1,0 +1,269 @@
+<script setup>
+import { ref, computed, onBeforeUnmount } from 'vue';
+import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
+import { S, cleanName, MAX_NAME_LENGTH } from '@shared/protocol.js';
+import { connectRoom } from '@/lib/room.js';
+import { getSavedName, saveName } from '@/lib/identity.js';
+
+const props = defineProps({ code: { type: String, required: true } });
+
+const nameInput = ref(getSavedName());
+const joined = ref(false);
+const status = ref('idle'); // idle | connecting | open | closed
+const mySeat = ref(null);
+const players = ref([]);
+const error = ref(null);
+const copied = ref(false);
+
+let socket = null;
+
+const shareUrl = computed(() => `${location.origin}/r/${props.code}`);
+const onlineCount = computed(() => players.value.filter((p) => p.online).length);
+const missing = computed(() => Math.max(0, MIN_PLAYERS - players.value.length));
+const emptySeats = computed(() => Math.max(0, MAX_PLAYERS - players.value.length));
+
+function handleMessage(msg) {
+   if (msg.type === S.WELCOME) {
+      mySeat.value = msg.seat;
+      error.value = null;
+   } else if (msg.type === S.LOBBY) {
+      players.value = msg.players;
+   } else if (msg.type === S.ERROR) {
+      error.value = msg.message;
+   }
+}
+
+function join() {
+   const name = cleanName(nameInput.value);
+   if (!name) return;
+   saveName(name);
+   joined.value = true;
+   status.value = 'connecting';
+
+   socket = connectRoom(props.code, name, handleMessage);
+   socket.addEventListener('open', () => (status.value = 'open'));
+   socket.addEventListener('close', (event) => {
+      status.value = 'closed';
+      // stanza piena o partita iniziata: inutile riprovare
+      if (event.code === 4000) socket.close();
+   });
+}
+
+// Se il nome c'è già (stesso dispositivo), si entra subito
+if (cleanName(nameInput.value)) join();
+
+async function share() {
+   if (navigator.share) {
+      try {
+         await navigator.share({ title: 'Sette online', text: 'Giochiamo a Sette!', url: shareUrl.value });
+         return;
+      } catch {
+         // condivisione annullata: si prova a copiare
+      }
+   }
+   try {
+      await navigator.clipboard.writeText(shareUrl.value);
+      copied.value = true;
+      setTimeout(() => (copied.value = false), 2000);
+   } catch {
+      copied.value = false;
+   }
+}
+
+onBeforeUnmount(() => socket?.close());
+</script>
+
+<template>
+   <main class="room">
+      <header class="page-head">
+         <div>
+            <p class="muted eyebrow">Stanza</p>
+            <h1 class="code">{{ code }}</h1>
+         </div>
+         <button v-if="joined" type="button" class="btn" @click="share">
+            {{ copied ? 'Link copiato!' : 'Invita amici' }}
+         </button>
+      </header>
+
+      <!-- Nome (solo la prima volta su questo dispositivo) -->
+      <form v-if="!joined" class="panel name-form" @submit.prevent="join">
+         <div class="field">
+            <label for="player-name">Come ti chiami?</label>
+            <input
+               id="player-name"
+               v-model="nameInput"
+               class="input"
+               :maxlength="MAX_NAME_LENGTH"
+               autocomplete="nickname"
+               autofocus
+            />
+         </div>
+         <button type="submit" class="btn btn-primary btn-lg" :disabled="!cleanName(nameInput)">Entra</button>
+      </form>
+
+      <template v-else>
+         <p v-if="error" class="alert" role="alert">{{ error }}</p>
+         <p v-else-if="status !== 'open'" class="muted status">
+            {{ status === 'closed' ? 'Connessione persa, riprovo…' : 'Mi collego alla stanza…' }}
+         </p>
+
+         <section class="panel" aria-labelledby="players-title">
+            <div class="panel-head">
+               <h2 id="players-title">Giocatori</h2>
+               <span class="muted">{{ onlineCount }} online · {{ players.length }}/{{ MAX_PLAYERS }}</span>
+            </div>
+
+            <ol class="seats">
+               <li v-for="p in players" :key="p.seat" class="seat" :class="{ me: p.seat === mySeat }">
+                  <span class="dot" :class="{ on: p.online }" :title="p.online ? 'Online' : 'Offline'"></span>
+                  <span class="seat-name">{{ p.name }}</span>
+                  <span v-if="p.seat === mySeat" class="tag">tu</span>
+                  <span v-if="p.host" class="tag host">crea la partita</span>
+               </li>
+               <li v-for="n in emptySeats" :key="'empty' + n" class="seat empty">
+                  <span class="dot"></span>
+                  <span class="seat-name">posto libero</span>
+               </li>
+            </ol>
+
+            <p class="hint muted">
+               <template v-if="missing > 0">
+                  Servono almeno {{ MIN_PLAYERS }} giocatori: ne mancano {{ missing }}.
+               </template>
+               <template v-else>Ci siete! L'avvio della partita arriva nella prossima fase.</template>
+            </p>
+         </section>
+      </template>
+   </main>
+</template>
+
+<style scoped>
+.room {
+   flex: 1;
+   width: 100%;
+   max-width: 600px;
+   margin: 0 auto;
+   padding: 24px 16px;
+   display: flex;
+   flex-direction: column;
+   gap: 16px;
+}
+
+.page-head {
+   display: flex;
+   align-items: flex-end;
+   justify-content: space-between;
+   gap: 12px;
+}
+
+.eyebrow {
+   margin: 0 0 2px;
+}
+
+.code {
+   font-size: 2.4rem;
+   letter-spacing: 0.15em;
+}
+
+.name-form {
+   display: flex;
+   flex-direction: column;
+   gap: 16px;
+}
+
+.alert {
+   margin: 0;
+   padding: 12px 16px;
+   border-radius: 14px;
+   background: var(--c-danger-bg-soft);
+   border: 1px solid var(--c-danger-line);
+   color: var(--c-danger);
+   font-weight: 600;
+}
+
+.status {
+   margin: 0;
+}
+
+.panel-head {
+   display: flex;
+   align-items: baseline;
+   justify-content: space-between;
+   gap: 12px;
+   margin-bottom: 14px;
+}
+
+.panel-head h2 {
+   font-size: 1.2rem;
+}
+
+.seats {
+   list-style: none;
+   margin: 0;
+   padding: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 6px;
+}
+
+.seat {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   min-height: 52px;
+   padding: 0 14px;
+   border-radius: 14px;
+   background: var(--c-inset);
+}
+
+.seat.me {
+   box-shadow: inset 0 0 0 1px var(--c-accent-line);
+}
+
+.seat.empty {
+   background: transparent;
+   border: 1px dashed var(--c-line);
+   color: var(--c-faint);
+}
+
+.seat-name {
+   font-size: 1.1rem;
+   font-weight: 600;
+}
+
+.seat.empty .seat-name {
+   font-weight: 500;
+   font-size: 0.95rem;
+}
+
+.dot {
+   width: 10px;
+   height: 10px;
+   border-radius: 50%;
+   background: var(--c-line-strong);
+   flex-shrink: 0;
+}
+
+.dot.on {
+   background: var(--c-success);
+}
+
+.tag {
+   font-size: 0.75rem;
+   font-weight: 600;
+   padding: 2px 8px;
+   border-radius: 999px;
+   background: var(--c-surface-2);
+   color: var(--c-muted);
+}
+
+.tag.host {
+   background: var(--c-accent-bg);
+   color: var(--c-accent-soft);
+}
+
+.hint {
+   margin: 14px 0 0;
+   font-size: 0.9rem;
+}
+</style>

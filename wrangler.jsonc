@@ -1,0 +1,21 @@
+{
+   // Un solo Worker Cloudflare: serve l'app (cartella dist) e le stanze di gioco.
+   "$schema": "node_modules/wrangler/config-schema.json",
+   "name": "sette-online",
+   "main": "server/index.js",
+   "compatibility_date": "2026-10-01",
+
+   "assets": {
+      "directory": "./dist",
+      // le route dell'app (es. /r/K7XQ) restituiscono index.html
+      "not_found_handling": "single-page-application",
+      // le connessioni alle stanze vanno sempre al Worker, mai ai file statici
+      "run_worker_first": ["/parties/*"],
+   },
+
+   // Ogni stanza è un Durable Object: un piccolo server con il suo stato salvato.
+   "durable_objects": {
+      "bindings": [{ "name": "Room", "class_name": "Room" }],
+   },
+   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+}

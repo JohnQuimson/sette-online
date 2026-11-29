@@ -1,0 +1,219 @@
+/*
+ * Tema "Sera" (stesso del segnapunti sette-game), scuro predefinito e chiaro.
+ * Il tema si sceglie con il pulsante in alto a destra: imposta data-theme su <html>.
+ */
+
+:root,
+[data-theme='dark'] {
+   --c-bg: #0f1115;
+   --c-surface: #1a1d24;
+   --c-inset: #1a1d24; /* riquadri dentro un pannello */
+   --c-surface-2: #1f232b;
+   --c-panel: #161920;
+   --c-line: #262a33;
+   --c-line-strong: #353a45;
+   --c-hover: #292e38;
+   --c-text: #f2f3f5;
+   --c-muted: #a3aab6;
+   --c-faint: #5c6370;
+   --c-strong-hover: #ffffff;
+   --c-accent: #ff8a3d;
+   --c-accent-hover: #ff9d5c;
+   --c-accent-soft: #ffad75;
+   --c-accent-ink: #1a1209;
+   --c-accent-bg: #2a1e15;
+   --c-accent-line: #5a3a22;
+   --c-danger: #ff7b7b;
+   --c-danger-line: #5c2a2a;
+   --c-danger-bg-soft: #2a1717;
+   --c-success: #4fd18b;
+   --c-success-bg: #13261b;
+   --c-success-line: #1f4a30;
+   --c-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+   --c-focus: rgba(255, 138, 61, 0.35);
+   color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+   --c-bg: #f2efea;
+   --c-surface: #ffffff;
+   --c-inset: #f4f1ec;
+   --c-surface-2: #ebe7e0;
+   --c-panel: #ffffff;
+   --c-line: #e3ded5;
+   --c-line-strong: #cbc4b8;
+   --c-hover: #ded8ce;
+   --c-text: #1b1d22;
+   --c-muted: #5d6370;
+   --c-faint: #a39d93;
+   --c-strong-hover: #000000;
+   --c-accent: #f0701e;
+   --c-accent-hover: #f5843a;
+   --c-accent-soft: #b4500f;
+   --c-accent-ink: #1a1209;
+   --c-accent-bg: #fdecdf;
+   --c-accent-line: #f2c29f;
+   --c-danger: #cf3333;
+   --c-danger-line: #efb3b3;
+   --c-danger-bg-soft: #fdeeee;
+   --c-success: #188a4f;
+   --c-success-bg: #e2f4e9;
+   --c-success-line: #b3dfc4;
+   --c-shadow: 0 4px 16px rgba(60, 45, 30, 0.12);
+   --c-focus: rgba(240, 112, 30, 0.35);
+   color-scheme: light;
+}
+
+*,
+*::before,
+*::after {
+   box-sizing: border-box;
+}
+
+html,
+body {
+   margin: 0;
+   min-height: 100%;
+}
+
+body {
+   background: var(--c-bg);
+   color: var(--c-text);
+   font-family: 'Space Grotesk', system-ui, sans-serif;
+   line-height: 1.4;
+   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+   font-weight: 700;
+   letter-spacing: -0.01em;
+   margin: 0;
+}
+
+.muted {
+   color: var(--c-muted);
+}
+
+/* ---------- Pulsanti ---------- */
+
+.btn {
+   display: inline-flex;
+   align-items: center;
+   justify-content: center;
+   gap: 8px;
+   min-height: 48px;
+   padding: 0 20px;
+   border-radius: 14px;
+   border: 1px solid var(--c-surface-2);
+   background: var(--c-surface-2);
+   color: var(--c-text);
+   font: inherit;
+   font-weight: 600;
+   cursor: pointer;
+   transition:
+      background-color 0.12s,
+      border-color 0.12s;
+}
+
+.btn:hover:not(:disabled) {
+   background: var(--c-hover);
+   border-color: var(--c-hover);
+}
+
+.btn:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.btn:disabled {
+   cursor: not-allowed;
+   background: transparent;
+   border-color: var(--c-line);
+   color: var(--c-faint);
+}
+
+.btn-primary {
+   background: var(--c-accent);
+   border-color: var(--c-accent);
+   color: var(--c-accent-ink);
+   font-weight: 700;
+}
+
+.btn-primary:hover:not(:disabled) {
+   background: var(--c-accent-hover);
+   border-color: var(--c-accent-hover);
+}
+
+.btn-lg {
+   min-height: 60px;
+   font-size: 1.15rem;
+   border-radius: 16px;
+}
+
+.link {
+   background: none;
+   border: none;
+   padding: 8px 4px;
+   font: inherit;
+   font-weight: 600;
+   color: var(--c-muted);
+   text-decoration: underline;
+   text-decoration-color: var(--c-line-strong);
+   text-underline-offset: 5px;
+   cursor: pointer;
+}
+
+.link:hover {
+   color: var(--c-text);
+   text-decoration-color: currentColor;
+}
+
+/* ---------- Campi ---------- */
+
+.field {
+   display: flex;
+   flex-direction: column;
+   gap: 6px;
+}
+
+.field label {
+   font-size: 0.85rem;
+   font-weight: 600;
+   color: var(--c-muted);
+}
+
+.input {
+   min-height: 52px;
+   padding: 0 16px;
+   border-radius: 14px;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-inset);
+   color: var(--c-text);
+   font: inherit;
+   font-size: 1.1rem;
+}
+
+.input:focus {
+   outline: none;
+   border-color: var(--c-accent);
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+/* ---------- Pannello ---------- */
+
+.panel {
+   background: var(--c-panel);
+   border-radius: 24px;
+   padding: 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+   *,
+   *::before,
+   *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+   }
+}
