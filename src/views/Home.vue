@@ -27,7 +27,7 @@ function join() {
       </header>
 
       <section class="panel actions">
-         <button type="button" class="btn btn-primary btn-lg" @click="createRoom">Crea una stanza</button>
+         <button type="button" class="btn btn-primary btn-lg" @click="createRoom">Crea stanza</button>
 
          <div class="divider"><span>oppure</span></div>
 
