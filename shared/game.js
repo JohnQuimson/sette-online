@@ -6,7 +6,9 @@
 //
 // Lo stato completo resta sul server. Ai giocatori si manda solo viewFor().
 //
-// Fasi: 'bidding' (dichiarazioni) → 'playing' (prese) → di nuovo 'bidding' con la mano dopo, oppure 'finished'.
+// Fasi: 'dealing' (il dealer mescola e dà le carte) → 'bidding' (dichiarazioni) → 'playing' (prese) → di nuovo
+// 'dealing' con la mano dopo, oppure 'finished'. Le carte sono già mescolate e assegnate in 'dealing', ma nessuno
+// le vede finché il dealer non esegue l'azione 'deal'.
 // Dopo l'ultima presa di una mano i punti sono assegnati subito e la nuova mano è già distribuita:
 // `lastHand` conserva il riepilogo della mano appena chiusa, `lastTrick` l'ultima presa.
 
@@ -26,7 +28,7 @@ import {
    ranking,
 } from './rules.js';
 
-export const ACTIONS = { BID: 'bid', PLAY: 'play' };
+export const ACTIONS = { DEAL: 'deal', BID: 'bid', PLAY: 'play' };
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const sameCard = (a, b) => a.suit === b.suit && a.value === b.value;
@@ -53,7 +55,7 @@ export function startGame(playerCount, { firstDealer = 0, random = Math.random }
    );
 }
 
-/** Distribuisce la mano `state.handIndex` e apre le dichiarazioni. */
+/** Prepara la mano `state.handIndex`: mazzo mescolato e carte assegnate, in attesa che il dealer le dia. */
 function dealHand(state, random) {
    const { playerCount, handIndex } = state;
    const cards = HANDS[handIndex];
@@ -61,7 +63,7 @@ function dealHand(state, random) {
    const { hands, trump, rest } = deal(shuffle(createDeck(playerCount), random), playerCount, dealer, cards);
    return {
       ...state,
-      phase: 'bidding',
+      phase: 'dealing',
       cards,
       dealer,
       trump,
@@ -78,6 +80,7 @@ function dealHand(state, random) {
 
 /** Di chi è il turno adesso (null a partita finita). */
 export function currentTurn(state) {
+   if (state.phase === 'dealing') return state.dealer;
    if (state.phase === 'bidding') {
       const order = bidOrder(state.dealer, state.playerCount);
       return order.find((seat) => state.bids[seat] === null) ?? null;
@@ -104,6 +107,7 @@ export function applyAction(state, seat, action, { random = Math.random } = {}) 
    if (!action || typeof action !== 'object') return { error: 'Azione non valida.' };
    if (currentTurn(state) !== seat) return { error: 'Non è il tuo turno.' };
 
+   if (action.type === ACTIONS.DEAL) return { state: { ...state, phase: 'bidding' } };
    if (action.type === ACTIONS.BID) return bid(state, seat, action.value);
    if (action.type === ACTIONS.PLAY) return play(state, seat, action.card, random);
    return { error: 'Azione non valida.' };
@@ -184,6 +188,7 @@ function closeHand(state, random) {
  * gioca la carta ammessa più bassa, preferendo non sprecare la briscola.
  */
 export function autoAction(state, seat) {
+   if (state.phase === 'dealing') return { type: ACTIONS.DEAL };
    if (state.phase === 'bidding') {
       return { type: ACTIONS.BID, value: forbiddenBidFor(state, seat) === 0 ? 1 : 0 };
    }
@@ -201,7 +206,9 @@ export function autoAction(state, seat) {
 export function viewFor(state, seat) {
    const turn = currentTurn(state);
    const myTurn = turn === seat;
-   const hand = state.hands[seat] ?? [];
+   // Finché il dealer non ha dato le carte nessuno le vede, nemmeno la briscola
+   const dealing = state.phase === 'dealing';
+   const hand = dealing ? [] : (state.hands[seat] ?? []);
    const leadSuit = state.trick[0]?.card.suit;
 
    return {
@@ -211,8 +218,9 @@ export function viewFor(state, seat) {
       handsTotal: HANDS.length,
       cards: state.cards,
       dealer: state.dealer,
-      trump: state.trump,
-      deckCount: state.deckCount ?? 0,
+      trump: dealing ? null : state.trump,
+      // mazzo intero mentre si mescola, poi solo le carte rimaste dopo aver dato e scoperto la briscola
+      deckCount: dealing ? (state.deckCount ?? 0) + state.playerCount * state.cards + 1 : (state.deckCount ?? 0),
       turn,
       seat,
       hand,
@@ -220,7 +228,7 @@ export function viewFor(state, seat) {
       forbiddenBid: forbiddenBidFor(state, seat),
       bids: state.bids,
       taken: state.taken,
-      handSizes: state.hands.map((h) => h.length),
+      handSizes: state.hands.map((h) => (dealing ? 0 : h.length)),
       trick: state.trick,
       trickNo: state.phase === 'finished' ? null : state.taken.reduce((a, b) => a + b, 0) + 1, // presa in corso (1-based)
       winning: state.trick.length ? trickWinner(state.trick, state.trump.suit) : null, // chi sta vincendo ora

@@ -58,6 +58,12 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    sul tavolo 2,5 s, barra sempre in vista con mano/carte/turno, invito solo per l'host, **timer per mossa e pausa**
    (solo l'host; il server usa un allarme del Durable Object e a scadenza gioca lui: dichiara 0 o gioca la carta
    ammessa più bassa, vedi `autoAction`). Dopo una presa il timer parte con 3 s di margine.
+   **Animazioni e dealer** (30/11): ogni mano parte nella fase `dealing` (il server ha già mescolato ma nessuno vede
+   carte né briscola): il dealer vede il mazzo che si mescola per 2,5 s, poi preme "Distribuisci le carte"
+   (azione `deal`; a timer scaduto la dà il server). Le carte volano una a una ai giocatori e poi si scopre la briscola.
+   Dopo una presa: scritta "★ X ha preso con K♥", carte raccolte verso la pila di chi ha preso (le pile restano accanto
+   ai riquadri fino a fine mano). Suoni sintetizzati con Web Audio in [src/lib/sound.js](src/lib/sound.js), con
+   link "Suono/Muto". Le animazioni sono solo lato app (tempi in `Game.vue`); lo stato resta quello del server.
    Per provare da soli con più schede: apri il sito con `?g=1`, `?g=2`, … (token e nome separati per scheda).
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,

@@ -7,12 +7,15 @@ function seeded(seed) {
    return () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
 }
 
+const deal = (state) => applyAction(state, state.dealer, { type: ACTIONS.DEAL }).state;
+/** Partita avviata e carte già date dal dealer: si dichiara. */
+const dealt = (n, random) => deal(startGame(n, { random }));
 const bid = (state, seat, value) => applyAction(state, seat, { type: ACTIONS.BID, value });
 const play = (state, seat, card) => applyAction(state, seat, { type: ACTIONS.PLAY, card });
 
 /** Fa dichiarare tutti, nell'ordine giusto, con un valore a scelta. */
 function everyoneBids(state, pick = () => 0) {
-   let s = state;
+   let s = state.phase === 'dealing' ? deal(state) : state;
    while (s.phase === 'bidding') {
       const seat = currentTurn(s);
       let value = pick(seat);
@@ -35,9 +38,9 @@ function playHand(state, random) {
 }
 
 describe('avvio', () => {
-   it.each([4, 5, 6, 7])('con %i giocatori distribuisce 7 carte e la briscola, e si dichiara', (n) => {
+   it.each([4, 5, 6, 7])('con %i giocatori prepara 7 carte a testa e la briscola, in attesa del dealer', (n) => {
       const s = startGame(n, { random: seeded(1) });
-      expect(s.phase).toBe('bidding');
+      expect(s.phase).toBe('dealing'); // il dealer deve ancora dare le carte
       expect(s.handIndex).toBe(0);
       expect(s.hands).toHaveLength(n);
       s.hands.forEach((h) => expect(h).toHaveLength(7));
@@ -59,7 +62,7 @@ describe('avvio', () => {
 
 describe('dichiarazioni', () => {
    it('si parte dal giocatore dopo il dealer e il dealer è ultimo', () => {
-      let s = startGame(4, { random: seeded(3) }); // dealer 0
+      let s = dealt(4, seeded(3)); // dealer 0
       const order = [];
       while (s.phase === 'bidding') {
          const seat = currentTurn(s);
@@ -70,18 +73,18 @@ describe('dichiarazioni', () => {
    });
 
    it('non accetta una dichiarazione fuori turno', () => {
-      const s = startGame(4, { random: seeded(3) });
+      const s = dealt(4, seeded(3));
       expect(bid(s, 0, 1).error).toMatch(/turno/);
       expect(bid(s, 2, 1).error).toMatch(/turno/);
    });
 
    it('non accetta numeri non validi', () => {
-      const s = startGame(4, { random: seeded(3) });
+      const s = dealt(4, seeded(3));
       for (const value of [-1, 8, 1.5, '2', null, undefined]) expect(bid(s, 1, value).error).toBeTruthy();
    });
 
    it('il dealer non può chiudere il totale a pareggiare le carte', () => {
-      let s = startGame(4, { random: seeded(3) }); // 7 carte
+      let s = dealt(4, seeded(3)); // 7 carte
       s = bid(s, 1, 2).state;
       s = bid(s, 2, 2).state;
       s = bid(s, 3, 1).state; // totale 5: il dealer non può dire 2
@@ -91,7 +94,7 @@ describe('dichiarazioni', () => {
    });
 
    it('il numero vietato si vede solo al dealer e solo quando tocca a lui', () => {
-      let s = startGame(4, { random: seeded(3) });
+      let s = dealt(4, seeded(3));
       expect(forbiddenBidFor(s, 0)).toBeNull();
       s = bid(s, 1, 2).state;
       s = bid(s, 2, 2).state;
@@ -101,7 +104,7 @@ describe('dichiarazioni', () => {
    });
 
    it('se il numero vietato è fuori intervallo il dealer può dire tutto', () => {
-      let s = startGame(4, { random: seeded(3) });
+      let s = dealt(4, seeded(3));
       s = bid(s, 1, 7).state;
       s = bid(s, 2, 7).state;
       s = bid(s, 3, 7).state; // 21 > 7: nessun divieto
@@ -110,7 +113,7 @@ describe('dichiarazioni', () => {
    });
 
    it('non modifica lo stato di partenza', () => {
-      const s = startGame(4, { random: seeded(3) });
+      const s = dealt(4, seeded(3));
       const copy = structuredClone(s);
       bid(s, 1, 2);
       expect(s).toEqual(copy);
@@ -165,7 +168,7 @@ describe('prese', () => {
    });
 
    it('non si può dichiarare durante le prese e giocare durante le dichiarazioni', () => {
-      const bidding = startGame(4, { random: seeded(7) });
+      const bidding = dealt(4, seeded(7));
       expect(play(bidding, 1, bidding.hands[1][0]).error).toMatch(/gioca/);
       const playing = everyoneBids(bidding);
       expect(bid(playing, currentTurn(playing), 1).error).toMatch(/dichiara/);
@@ -179,7 +182,7 @@ describe('fine mano', () => {
       const dealer0 = s.dealer;
       s = playHand(s, random);
 
-      expect(s.phase).toBe('bidding'); // già la mano successiva
+      expect(s.phase).toBe('dealing'); // la mano dopo è pronta: il dealer deve darla
       expect(s.handIndex).toBe(1);
       expect(s.cards).toBe(HANDS[1]);
       expect(s.dealer).toBe((dealer0 + 1) % 4);
@@ -235,7 +238,7 @@ describe('partita completa', () => {
 
 describe('vista del giocatore', () => {
    it('mostra solo la propria mano, mai quelle degli altri né il resto del mazzo', () => {
-      const s = everyoneBids(startGame(5, { random: seeded(10) }));
+      const s = everyoneBids(dealt(5, seeded(10)));
       const view = viewFor(s, 2);
       expect(view.hand).toEqual(s.hands[2]);
       expect(view.handSizes).toEqual([7, 7, 7, 7, 7]);
@@ -252,7 +255,7 @@ describe('vista del giocatore', () => {
    });
 
    it('la presa sul tavolo è visibile a tutti', () => {
-      let s = everyoneBids(startGame(4, { random: seeded(11) }));
+      let s = everyoneBids(dealt(4, seeded(11)));
       const card = viewFor(s, 1).playable[0];
       s = play(s, 1, card).state;
       for (const seat of [0, 1, 2, 3]) expect(viewFor(s, seat).trick).toEqual([{ seat: 1, card }]);
@@ -277,7 +280,7 @@ describe('mossa automatica', () => {
    });
 
    it('da dealer dichiara 1 se lo 0 è vietato', () => {
-      let s = startGame(4, { random: seeded(3) }); // 7 carte
+      let s = dealt(4, seeded(3)); // 7 carte
       s = bid(s, 1, 4).state;
       s = bid(s, 2, 2).state;
       s = bid(s, 3, 1).state; // totale 7: il dealer non può dire 0
@@ -288,7 +291,7 @@ describe('mossa automatica', () => {
 
 describe('dati per il tavolo', () => {
    it('mazzo rimasto, presa in corso e carta che sta vincendo', () => {
-      let s = everyoneBids(startGame(4, { random: seeded(12) })); // mazzo da 32: 28 date + briscola
+      let s = everyoneBids(dealt(4, seeded(12))); // mazzo da 32: 28 date + briscola
       expect(viewFor(s, 0).deckCount).toBe(32 - 28 - 1);
       expect(viewFor(s, 0).trickNo).toBe(1);
       expect(viewFor(s, 0).winning).toBeNull();
@@ -308,5 +311,52 @@ describe('dati per il tavolo', () => {
       expect(s.lastTrick.n).toBe(2);
       expect(s.lastTrick.handIndex).toBe(0);
       expect(viewFor(s, 0).trickNo).toBe(3);
+   });
+});
+
+describe('mescolare e dare le carte', () => {
+   it('finché il dealer non dà le carte nessuno vede mani né briscola, e il turno è del dealer', () => {
+      const s = startGame(5, { random: seeded(20) });
+      expect(currentTurn(s)).toBe(s.dealer);
+      for (let seat = 0; seat < 5; seat++) {
+         const view = viewFor(s, seat);
+         expect(view.phase).toBe('dealing');
+         expect(view.hand).toEqual([]);
+         expect(view.trump).toBeNull();
+         expect(view.handSizes).toEqual([0, 0, 0, 0, 0]);
+         expect(view.deckCount).toBe(36); // il mazzo da 36, ancora intero
+      }
+   });
+
+   it('solo il dealer può dare le carte; poi si dichiara e le carte si vedono', () => {
+      const s = startGame(4, { random: seeded(21) });
+      for (const seat of [1, 2, 3]) expect(applyAction(s, seat, { type: 'deal' }).error).toMatch(/turno/);
+      expect(bid(s, 1, 1).error).toBeTruthy(); // non si dichiara prima
+
+      const dealtState = applyAction(s, s.dealer, { type: 'deal' }).state;
+      expect(dealtState.phase).toBe('bidding');
+      const view = viewFor(dealtState, 2);
+      expect(view.hand).toHaveLength(7);
+      expect(view.trump).not.toBeNull();
+      expect(view.deckCount).toBe(32 - 28 - 1);
+   });
+
+   it('dare le carte due volte non è possibile', () => {
+      const s = dealt(4, seeded(22));
+      expect(applyAction(s, s.dealer, { type: 'deal' }).error).toBeTruthy();
+   });
+
+   it('autoAction dà le carte se il dealer lascia scadere il tempo', () => {
+      const s = startGame(4, { random: seeded(23) });
+      expect(autoAction(s, s.dealer)).toEqual({ type: 'deal' });
+   });
+
+   it('a ogni mano nuova si torna a mescolare e il dealer passa al giocatore dopo', () => {
+      const random = seeded(24);
+      let s = playHand(everyoneBids(startGame(4, { random })), random);
+      expect(s.phase).toBe('dealing');
+      expect(s.dealer).toBe(1);
+      expect(currentTurn(s)).toBe(1);
+      expect(viewFor(s, 0).hand).toEqual([]);
    });
 });

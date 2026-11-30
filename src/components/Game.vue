@@ -1,5 +1,8 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import { SUIT_SYMBOLS } from '@shared/cards.js';
+import { bidOrder } from '@shared/rules.js';
+import { sound } from '@/lib/sound.js';
 import PokerTable from './PokerTable.vue';
 import Hand from './Hand.vue';
 import TimerSelect from './TimerSelect.vue';
@@ -12,33 +15,116 @@ const props = defineProps({
    timerAt: { type: Number, required: true }, // quando è arrivato `timer` (Date.now() locale)
    isHost: { type: Boolean, default: false },
 });
-const emit = defineEmits(['bid', 'play', 'pause', 'settings']);
+const emit = defineEmits(['deal', 'bid', 'play', 'pause', 'settings']);
 
-const SHOW_TRICK_MS = 2500; // la presa chiusa resta sul tavolo prima di sparire
+// Tempi delle animazioni (ms)
+const SHOW_MS = 2000; // la presa chiusa resta sul tavolo, con chi l'ha vinta in rilievo
+const COLLECT_MS = 700; // poi le carte volano verso chi l'ha presa
+const SHUFFLE_MS = 2500; // il dealer mescola prima di poter dare le carte
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
 
 const bidding = computed(() => props.view.phase === 'bidding');
+const dealingPhase = computed(() => props.view.phase === 'dealing');
 const finished = computed(() => props.view.phase === 'finished');
 const paused = computed(() => props.timer.paused);
 const seats = computed(() => Array.from({ length: props.view.playerCount }, (_, i) => i));
 const bidOptions = computed(() => Array.from({ length: props.view.cards + 1 }, (_, i) => i));
 const winners = computed(() => (props.view.ranking ?? []).filter((r) => r.place === 1));
 
-// ---------- presa appena chiusa: resta sul tavolo e poi sparisce ----------
+// ---------- presa appena chiusa: resta sul tavolo, poi vola verso chi l'ha vinta ----------
 
 const shown = ref(null);
-let showTimer = null;
+const collecting = ref(false);
+let trickTimers = [];
 
 watch(
    () => props.view.lastTrick?.n,
    (n, before) => {
       if (!n || n === before) return;
+      trickTimers.forEach(clearTimeout);
       shown.value = props.view.lastTrick;
-      clearTimeout(showTimer);
-      showTimer = setTimeout(() => (shown.value = null), SHOW_TRICK_MS);
+      collecting.value = false;
+      sound.place(); // l'ultima carta che chiude la presa
+      trickTimers = [
+         setTimeout(() => {
+            collecting.value = true;
+            sound.sweep();
+         }, SHOW_MS),
+         setTimeout(() => {
+            shown.value = null;
+            collecting.value = false;
+         }, SHOW_MS + COLLECT_MS),
+      ];
    },
 );
+
+// ogni carta giocata si sente posare sul tavolo
+watch(
+   () => props.view.trick.length,
+   (len, before) => {
+      if (len > before) sound.place();
+   },
+);
+
+/** "Anna ha preso con K♥": la scritta mostrata mentre la presa è sul tavolo. */
+const took = computed(() => {
+   const t = shown.value;
+   if (!t) return null;
+   const card = t.plays.find((p) => p.seat === t.winner).card;
+   return {
+      name: nameOf(t.winner),
+      text: `${card.value}${SUIT_SYMBOLS[card.suit]}`,
+      red: card.suit === 'H' || card.suit === 'D',
+   };
+});
+
+// ---------- il dealer mescola, poi dà le carte ----------
+
+const shuffling = ref(false);
+let shuffleTimer = null;
+watch(
+   () => dealingPhase.value && !shown.value,
+   (on) => {
+      clearTimeout(shuffleTimer);
+      shuffling.value = on;
+      if (on) {
+         sound.shuffle(SHUFFLE_MS / 1000 - 0.3);
+         shuffleTimer = setTimeout(() => (shuffling.value = false), SHUFFLE_MS);
+      }
+   },
+   { immediate: true },
+);
+
+// Quando il dealer dà le carte (si passa da 'dealing' a 'bidding') parte l'animazione: una carta alla volta, a tutti.
+const dealAnim = ref(null);
+const dealing = ref(false); // le carte stanno volando: la tua mano non si vede ancora
+const revealDelay = ref(0);
+let dealTimer = null;
+watch(
+   () => props.view.phase,
+   (phase, before) => {
+      if (before !== 'dealing' || phase !== 'bidding') return;
+      const n = props.view.playerCount;
+      const rounds = props.view.cards;
+      const stepMs = Math.max(45, Math.min(120, Math.floor(2800 / (n * rounds))));
+      const total = n * rounds * stepMs + 520;
+      dealAnim.value = { order: bidOrder(props.view.dealer, n), rounds, stepMs };
+      revealDelay.value = total;
+      dealing.value = true;
+      clearTimeout(dealTimer);
+      dealTimer = setTimeout(() => {
+         dealing.value = false;
+         dealAnim.value = null;
+      }, total + 200);
+   },
+);
+
+const soundOn = ref(!sound.muted);
+function toggleSound() {
+   soundOn.value = !soundOn.value;
+   sound.setMuted(!soundOn.value);
+}
 
 // ---------- tempo rimasto ----------
 
@@ -46,7 +132,9 @@ const now = ref(Date.now());
 const tick = setInterval(() => (now.value = Date.now()), 250);
 onBeforeUnmount(() => {
    clearInterval(tick);
-   clearTimeout(showTimer);
+   trickTimers.forEach(clearTimeout);
+   clearTimeout(shuffleTimer);
+   clearTimeout(dealTimer);
 });
 
 const msLeft = computed(() => {
@@ -62,18 +150,23 @@ const timeFraction = computed(() =>
 // ---------- cosa si può fare ----------
 
 const myTurn = computed(() => props.view.turn === props.view.seat);
-// durante la presa mostrata e in pausa non si tocca niente: così nessuno gioca "al buio"
-const canAct = computed(() => myTurn.value && !shown.value && !paused.value && !finished.value);
+// durante la presa mostrata, la distribuzione e la pausa non si tocca niente: così nessuno gioca "al buio"
+const canAct = computed(
+   () => myTurn.value && !shown.value && !dealing.value && !paused.value && !finished.value && !dealingPhase.value,
+);
+const dealerName = computed(() => nameOf(props.view.dealer));
 
 const turnText = computed(() => {
    if (finished.value) return 'Partita finita';
    if (paused.value) return 'In pausa';
+   if (dealingPhase.value) return myTurn.value ? 'Dai le carte' : `Dà le carte ${dealerName.value}`;
    if (myTurn.value) return bidding.value ? 'Tocca a te: quante prese farai?' : 'Tocca a te!';
    return `Tocca a ${nameOf(props.view.turn)}`;
 });
 
 const stepText = computed(() => {
    if (finished.value) return '';
+   if (dealingPhase.value) return 'si mescola';
    return bidding.value ? 'dichiarazioni' : `presa ${props.view.trickNo} di ${props.view.cards}`;
 });
 
@@ -94,9 +187,16 @@ const clock = computed(() => {
             <span v-if="stepText" class="sep">·</span>
             <span v-if="stepText" class="muted">{{ stepText }}</span>
          </div>
-         <div class="line2" :class="{ mine: myTurn && !finished && !paused }" aria-live="polite">
-            <span class="turn">{{ turnText }}</span>
+         <div class="line2" :class="{ mine: myTurn && !finished && !paused && !took, took: !!took }" aria-live="polite">
+            <span v-if="took" class="turn"
+               >★ {{ took.name }} ha preso con
+               <span class="tcard" :class="{ red: took.red }">{{ took.text }}</span></span
+            >
+            <span v-else class="turn">{{ turnText }}</span>
             <span class="side">
+               <button type="button" class="link soundlink" @click="toggleSound">
+                  {{ soundOn ? 'Suono' : 'Muto' }}
+               </button>
                <span v-if="clock && !paused && !finished" class="clock" :class="{ low: secondsLeft <= 5 }">{{
                   clock
                }}</span>
@@ -130,7 +230,16 @@ const clock = computed(() => {
       </section>
 
       <!-- Tavolo -->
-      <PokerTable :view="view" :players="players" :shown="shown" :time-fraction="paused ? null : timeFraction">
+      <PokerTable
+         :view="view"
+         :players="players"
+         :shown="shown"
+         :collecting="collecting"
+         :shuffling="shuffling"
+         :deal-anim="dealAnim"
+         :reveal-delay-ms="revealDelay"
+         :time-fraction="paused ? null : timeFraction"
+      >
          <div v-if="paused" class="paused" role="status">
             <p class="paused-title">Partita in pausa</p>
             <template v-if="isHost">
@@ -144,6 +253,13 @@ const clock = computed(() => {
             <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} riprenda.</p>
          </div>
       </PokerTable>
+
+      <!-- Il dealer dà le carte, dopo aver mescolato -->
+      <section v-if="dealingPhase && myTurn && !shown && !paused" class="panel deal" aria-label="Distribuzione">
+         <button type="button" class="btn btn-primary btn-lg" :disabled="shuffling" @click="emit('deal')">
+            {{ shuffling ? 'Sto mescolando…' : 'Distribuisci le carte' }}
+         </button>
+      </section>
 
       <!-- Dichiarazione: un tocco e fatto -->
       <section v-if="bidding && canAct" class="panel" aria-label="Dichiarazione">
@@ -165,6 +281,8 @@ const clock = computed(() => {
       <!-- La mia mano -->
       <Hand
          v-if="view.hand.length"
+         class="hand-slot"
+         :class="{ concealed: dealing }"
          :cards="view.hand"
          :playable="view.playable"
          :enabled="canAct && !bidding"
@@ -236,6 +354,48 @@ const clock = computed(() => {
 
 .sep {
    color: var(--c-faint);
+}
+
+.soundlink {
+   font-size: 0.85rem;
+   font-weight: 500;
+}
+
+.line2.took {
+   color: var(--c-accent);
+   font-size: 1.1rem;
+}
+
+/* la riga del turno non va mai a capo: altrimenti la barra cambia altezza e il tavolo salta */
+.turn {
+   min-width: 0;
+   white-space: nowrap;
+   overflow: hidden;
+   text-overflow: ellipsis;
+}
+
+.tcard {
+   padding: 0 6px;
+   border-radius: 6px;
+   background: #fffdf9;
+   color: #1b1d22;
+}
+
+.tcard.red {
+   color: #cf3333;
+}
+
+.deal {
+   display: flex;
+   justify-content: center;
+}
+
+.hand-slot {
+   transition: opacity 0.4s ease;
+}
+
+.hand-slot.concealed {
+   opacity: 0;
 }
 
 .side {

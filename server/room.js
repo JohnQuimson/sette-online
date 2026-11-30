@@ -13,6 +13,7 @@ const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 // Dopo una presa il tavolo resta visibile qualche secondo: il tempo di chi apre la presa dopo parte da lì
 const TRICK_GRACE_MS = 3000;
+const DEAL_GRACE_MS = 3000; // mescolata prima di poter dare le carte
 
 export class Room extends Server {
    // La stanza può "dormire" tra un messaggio e l'altro senza chiudere le connessioni (gratis e senza costi di attesa)
@@ -85,6 +86,7 @@ export class Room extends Server {
          return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non valido.');
 
       if (msg.type === C.START) return this.start(conn, player);
+      if (msg.type === C.DEAL) return this.act(conn, player, { type: ACTIONS.DEAL });
       if (msg.type === C.BID) return this.act(conn, player, { type: ACTIONS.BID, value: msg.value });
       if (msg.type === C.PLAY) return this.act(conn, player, { type: ACTIONS.PLAY, card: msg.card });
       if (msg.type === C.SETTINGS) return this.setSettings(conn, player, msg);
@@ -103,7 +105,7 @@ export class Room extends Server {
 
       this.state.game = startGame(this.state.players.length, { random });
       this.state.phase = 'playing';
-      await this.arm();
+      await this.arm(DEAL_GRACE_MS); // il dealer ha il tempo di vedere mescolare
       await this.save();
       this.broadcastLobby();
       this.broadcastGame();
@@ -121,7 +123,9 @@ export class Room extends Server {
    async commit(game) {
       const trickClosed = game.lastTrick?.n !== this.state.game.lastTrick?.n;
       this.state.game = game;
-      await this.arm(trickClosed ? TRICK_GRACE_MS : 0);
+      // dopo una presa il tavolo resta in vista; prima di dare le carte il dealer mescola: niente fretta
+      const grace = (trickClosed ? TRICK_GRACE_MS : 0) + (game.phase === 'dealing' ? DEAL_GRACE_MS : 0);
+      await this.arm(grace);
       await this.save();
       this.broadcastGame();
    }

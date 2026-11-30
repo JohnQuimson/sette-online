@@ -15,6 +15,7 @@ export const S = {
 /** Messaggi dall'app al server */
 export const C = {
    START: 'start', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori
+   DEAL: 'deal', // {} — il dealer dà le carte (dopo averle mescolate)
    BID: 'bid', // { value } — dichiarazione
    PLAY: 'play', // { card: { suit, value } } — carta giocata
    SETTINGS: 'settings', // { turnSeconds } — solo l'host: secondi per mossa (0 = nessun limite)

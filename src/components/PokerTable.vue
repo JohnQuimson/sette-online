@@ -1,14 +1,20 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { SUIT_SYMBOLS } from '@shared/cards.js';
+import { sound } from '@/lib/sound.js';
 import PlayingCard from './PlayingCard.vue';
 
 // Il tavolo visto dall'alto. Tu sei sempre in basso; gli altri seguono in senso antiorario, come si gioca.
 // Ogni posizione è in percentuale: il tavolo si adatta da 375px a 1200px.
+// Qui vivono anche le animazioni: mazzo che si mescola, carte date una a una, presa raccolta verso chi l'ha vinta.
 const props = defineProps({
    view: { type: Object, required: true }, // vedi viewFor() in shared/game.js
    players: { type: Array, required: true }, // [{ seat, name, online }]
    shown: { type: Object, default: null }, // presa appena chiusa, tenuta sul tavolo qualche secondo
+   collecting: { type: Boolean, default: false }, // la presa mostrata sta volando verso chi l'ha vinta
+   shuffling: { type: Boolean, default: false }, // il dealer sta mescolando
+   dealAnim: { type: Object, default: null }, // { order: [posti], rounds, stepMs } — si danno le carte
+   revealDelayMs: { type: Number, default: 0 }, // la briscola si scopre quando finisce di dare le carte
    timeFraction: { type: Number, default: null }, // 0..1 del tempo rimasto a chi deve muovere (null = nessun timer)
 });
 
@@ -22,12 +28,15 @@ const seats = computed(() =>
    Array.from({ length: n.value }, (_, seat) => {
       const k = (seat - props.view.seat + n.value) % n.value;
       const angle = Math.PI / 2 - (k * 2 * Math.PI) / n.value;
-      return { seat, cos: Math.cos(angle).toFixed(4), sin: Math.sin(angle).toFixed(4) };
+      return { seat, c: Math.cos(angle), s: Math.sin(angle) };
    }),
 );
+const seatOf = (seat) => seats.value[seat];
+const seatStyle = (s) => ({ '--cos': s.c.toFixed(4), '--sin': s.s.toFixed(4) });
+// la pila delle prese sta dal lato del riquadro che guarda il centro del tavolo
+const pileSide = (s) => (s.c > 0.3 ? 'left' : 'right');
 
 const plays = computed(() => props.shown?.plays ?? props.view.trick);
-const playOf = (seat) => plays.value.find((p) => p.seat === seat)?.card ?? null;
 
 // Chi sta vincendo la presa (sul tavolo o appena chiusa)
 const leader = computed(() => (props.shown ? props.shown.winner : props.view.winning));
@@ -42,69 +51,215 @@ const lastWinner = computed(() => {
 const takenText = (seat) =>
    props.view.bids[seat] === null ? '–' : `${props.view.taken[seat]}/${props.view.bids[seat]}`;
 
-const seatStyle = (s) => ({ '--cos': s.cos, '--sin': s.sin });
+// Prese davanti a ogni giocatore: la presa appena vinta si aggiunge solo quando le carte sono arrivate
+const pileCount = (seat) => Math.max(0, props.view.taken[seat] - (props.shown && props.shown.winner === seat ? 1 : 0));
+
 const low = computed(() => props.timeFraction !== null && props.timeFraction < 0.25);
+const dealerSeat = computed(() => seats.value[props.view.dealer]);
+const dealingPhase = computed(() => props.view.phase === 'dealing');
+
+// ---------- riferimenti al DOM (per le animazioni) ----------
+
+const tableEl = ref(null);
+const seatEls = {};
+const pileEls = {};
+const playedEls = {};
+const flyEls = {};
+
+const center = (el) => {
+   const r = el.getBoundingClientRect();
+   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+
+// ---------- presa raccolta: le carte volano verso la pila di chi l'ha vinta ----------
+
+const fly = ref({}); // posto → spostamento in px
+watch(
+   () => props.collecting,
+   async (on) => {
+      if (!on || !props.shown) {
+         fly.value = {};
+         return;
+      }
+      await nextTick();
+      const target = pileEls[props.shown.winner];
+      if (!target) return;
+      const to = center(target);
+      const moves = {};
+      for (const p of props.shown.plays) {
+         const el = playedEls[p.seat];
+         if (!el) continue;
+         const from = center(el);
+         moves[p.seat] = { x: to.x - from.x, y: to.y - from.y };
+      }
+      fly.value = moves;
+   },
+);
+const flyStyle = (seat) => {
+   const f = fly.value[seat];
+   return f ? { translate: `${f.x}px ${f.y}px`, scale: 0.3, opacity: 0 } : {};
+};
+
+// ---------- carte date una a una dal dealer ----------
+
+const flying = ref([]); // [{ id, seat }]
+const timers = [];
+
+watch(
+   () => props.dealAnim,
+   async (anim) => {
+      if (!anim) return;
+      const { order, rounds, stepMs } = anim;
+      flying.value = Array.from({ length: rounds * order.length }, (_, i) => ({
+         id: i,
+         seat: order[i % order.length],
+      }));
+      await nextTick();
+
+      const box = tableEl.value.getBoundingClientRect();
+      const d = dealerSeat.value;
+      const from = { x: box.width * (0.5 + d.c * 0.19), y: box.height * (0.5 + d.s * 0.25) };
+
+      flying.value.forEach((f, i) => {
+         const el = flyEls[f.id];
+         const chip = seatEls[f.seat];
+         if (!el || !chip) return;
+         const c = center(chip);
+         const to = { x: c.x - box.left, y: c.y - box.top };
+         const spin = Math.round((Math.random() - 0.5) * 40);
+         const pose = (p, rot, opacity, offset) => ({
+            transform: `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) rotate(${rot}deg)`,
+            opacity,
+            offset,
+         });
+         el.animate([pose(from, 0, 1, 0), pose(to, spin, 1, 0.78), pose(to, spin, 0, 1)], {
+            duration: 520,
+            delay: i * stepMs,
+            easing: 'ease-out',
+            fill: 'both',
+         });
+         timers.push(setTimeout(() => sound.deal(), i * stepMs + 40));
+      });
+
+      timers.push(
+         setTimeout(
+            () => {
+               flying.value = [];
+            },
+            flying.value.length * stepMs + 700,
+         ),
+      );
+   },
+);
+
+onBeforeUnmount(() => timers.forEach(clearTimeout));
 </script>
 
 <template>
    <div class="table-wrap">
       <div class="stage">
-         <div class="table" role="group" aria-label="Tavolo">
+         <div ref="tableEl" class="table" role="group" aria-label="Tavolo">
             <div class="felt"></div>
 
             <!-- Al centro: la briscola scoperta e, di fianco, il mazzo con le carte rimaste -->
-            <div class="center">
-               <div v-if="view.trump" class="pile">
+            <div v-if="view.trump" class="center">
+               <div class="pile-card reveal" :style="{ '--delay': revealDelayMs + 'ms' }">
                   <PlayingCard :card="view.trump" />
                   <span class="cap">briscola {{ SUIT_SYMBOLS[view.trump.suit] }}</span>
                </div>
-               <div v-if="view.trump" class="pile">
+               <div class="pile-card">
                   <PlayingCard :count="view.deckCount" />
                   <span class="cap">mazzo</span>
                </div>
             </div>
 
-            <!-- La carta giocata sta davanti a chi l'ha giocata -->
-            <div v-for="s in seats" v-show="playOf(s.seat)" :key="'card' + s.seat" class="played" :style="seatStyle(s)">
-               <PlayingCard v-if="playOf(s.seat)" :card="playOf(s.seat)" :glow="leader === s.seat" />
+            <!-- Si mescola: il mazzo intero davanti al dealer -->
+            <div v-if="dealingPhase && !shown" class="deckfront" :class="{ shuffling }" :style="seatStyle(dealerSeat)">
+               <span class="sheet s1"><PlayingCard /></span>
+               <span class="sheet s2"><PlayingCard /></span>
+               <span class="sheet s3"><PlayingCard :count="view.deckCount" /></span>
             </div>
 
-            <!-- I giocatori intorno al tavolo -->
+            <!-- Le carte date, che volano dal mazzo ai giocatori (una alla volta) -->
+            <div
+               v-for="f in [...flying].reverse()"
+               :key="'fly' + f.id"
+               :ref="(el) => (flyEls[f.id] = el)"
+               class="flycard"
+            >
+               <PlayingCard />
+            </div>
+
+            <!-- La carta giocata sta davanti a chi l'ha giocata -->
+            <div
+               v-for="p in plays"
+               :key="'card' + p.seat"
+               :ref="(el) => (playedEls[p.seat] = el)"
+               class="played"
+               :style="{ ...seatStyle(seatOf(p.seat)), ...flyStyle(p.seat) }"
+            >
+               <PlayingCard :card="p.card" :glow="leader === p.seat && !collecting" />
+            </div>
+
+            <!-- I giocatori intorno al tavolo, ognuno con la pila delle prese fatte -->
             <div
                v-for="s in seats"
-               :key="'chip' + s.seat"
-               class="chip"
-               :class="{
-                  turn: view.turn === s.seat && !shown,
-                  me: s.seat === view.seat,
-                  last: lastWinner === s.seat,
-                  offline: !isOnline(s.seat),
-               }"
+               :key="'seat' + s.seat"
+               :ref="(el) => (seatEls[s.seat] = el)"
+               class="seat"
                :style="seatStyle(s)"
             >
-               <span v-if="s.seat === view.dealer && view.phase !== 'finished'" class="dealer" title="Dealer">D</span>
-               <span class="nm"
-                  ><span v-if="lastWinner === s.seat" class="star" title="Ha preso l'ultima presa">★ </span
-                  >{{ nameOf(s.seat) }}</span
+               <div
+                  class="chip"
+                  :class="{
+                     turn: view.turn === s.seat && !shown,
+                     me: s.seat === view.seat,
+                     last: lastWinner === s.seat,
+                     offline: !isOnline(s.seat),
+                  }"
                >
-               <span
-                  class="st"
-                  :title="`Prese fatte / dichiarate: ${takenText(s.seat)} · Punti: ${view.totals[s.seat]}`"
-               >
-                  <b>{{ takenText(s.seat) }}</b> · {{ view.totals[s.seat] }} pt
-               </span>
-               <i
-                  v-if="view.turn === s.seat && !shown && timeFraction !== null"
-                  class="bar"
-                  :class="{ low }"
-                  :style="{ transform: `scaleX(${timeFraction})` }"
-               ></i>
+                  <span v-if="s.seat === view.dealer && view.phase !== 'finished'" class="dealer" title="Dealer"
+                     >D</span
+                  >
+                  <span class="nm"
+                     ><span v-if="lastWinner === s.seat" class="star" title="Ha preso l'ultima presa">★ </span
+                     >{{ nameOf(s.seat) }}</span
+                  >
+                  <span
+                     class="st"
+                     :title="`Prese fatte / dichiarate: ${takenText(s.seat)} · Punti: ${view.totals[s.seat]}`"
+                  >
+                     <b>{{ takenText(s.seat) }}</b> · {{ view.totals[s.seat] }} pt
+                  </span>
+                  <i
+                     v-if="view.turn === s.seat && !shown && timeFraction !== null"
+                     class="bar"
+                     :class="{ low }"
+                     :style="{ transform: `scaleX(${timeFraction})` }"
+                  ></i>
+               </div>
+
+               <div class="pile" :class="pileSide(s)" :ref="(el) => (pileEls[s.seat] = el)">
+                  <template v-if="pileCount(s.seat) > 0">
+                     <span
+                        v-for="i in Math.min(pileCount(s.seat), 4)"
+                        :key="i"
+                        class="pbk"
+                        :style="{ left: (i - 1) * 3 + 'px', top: -(i - 1) * 3 + 'px' }"
+                     >
+                        <PlayingCard />
+                     </span>
+                     <b class="pcount" :title="`${pileCount(s.seat)} prese`">{{ pileCount(s.seat) }}</b>
+                  </template>
+               </div>
             </div>
 
             <slot />
          </div>
       </div>
-      <p class="legend muted">Sotto ogni nome: prese fatte / dichiarate · punti · ★ ha preso l'ultima presa</p>
+      <p class="legend muted">
+         Sotto ogni nome: prese fatte / dichiarate · punti · ★ ultima presa. Le carte accanto sono le prese.
+      </p>
    </div>
 </template>
 
@@ -168,11 +323,30 @@ const low = computed(() => props.timeFraction !== null && props.timeFraction < 0
    --cw: clamp(30px, 8.5cqw, 56px);
 }
 
-.pile {
+.pile-card {
    display: flex;
    flex-direction: column;
    align-items: center;
    gap: 4px;
+}
+
+/* La briscola si scopre con un piccolo "pop" quando finisce di dare le carte */
+.reveal {
+   animation: pop 0.5s ease-out var(--delay, 0ms) both;
+}
+
+@keyframes pop {
+   from {
+      opacity: 0;
+      transform: scale(0.3) rotate(-25deg);
+   }
+   60% {
+      transform: scale(1.12) rotate(4deg);
+   }
+   to {
+      opacity: 1;
+      transform: none;
+   }
 }
 
 .cap {
@@ -181,20 +355,104 @@ const low = computed(() => props.timeFraction !== null && props.timeFraction < 0
    white-space: nowrap;
 }
 
+/* Il mazzo davanti al dealer, mentre mescola */
+.deckfront {
+   position: absolute;
+   left: calc(50% + var(--cos) * 19%);
+   top: calc(50% + var(--sin) * 25%);
+   width: var(--cw);
+   height: calc(var(--cw) * 1.42);
+   transform: translate(-50%, -50%);
+   z-index: 2;
+}
+
+.sheet {
+   position: absolute;
+   inset: 0;
+}
+
+.deckfront.shuffling .s1 {
+   animation: riffle-left 0.42s ease-in-out infinite alternate;
+}
+
+.deckfront.shuffling .s2 {
+   animation: riffle-right 0.42s ease-in-out infinite alternate-reverse;
+}
+
+.deckfront.shuffling .s3 {
+   animation: bounce 0.42s ease-in-out infinite;
+}
+
+@keyframes riffle-left {
+   from {
+      transform: translateX(0) rotate(0deg);
+   }
+   to {
+      transform: translateX(calc(var(--cw) * -0.45)) rotate(-9deg);
+   }
+}
+
+@keyframes riffle-right {
+   from {
+      transform: translateX(0) rotate(0deg);
+   }
+   to {
+      transform: translateX(calc(var(--cw) * 0.45)) rotate(9deg);
+   }
+}
+
+@keyframes bounce {
+   50% {
+      transform: translateY(-4px);
+   }
+}
+
+/* Carte che volano durante la distribuzione: posizione e movimento li decide l'animazione (JS) */
+.flycard {
+   position: absolute;
+   left: 0;
+   top: 0;
+   z-index: 4;
+   pointer-events: none;
+   --cw: clamp(22px, 5cqw, 40px);
+}
+
 .played {
    position: absolute;
    left: calc(50% + var(--cos) * 19%);
    top: calc(50% + var(--sin) * 25%);
    transform: translate(-50%, -50%);
    z-index: 2;
+   animation: drop 0.22s ease-out;
+   transition:
+      translate 0.65s cubic-bezier(0.45, 0.05, 0.55, 0.95),
+      scale 0.65s ease-in,
+      opacity 0.5s ease-in 0.15s;
 }
 
-.chip {
+@keyframes drop {
+   from {
+      opacity: 0;
+      scale: 1.45;
+   }
+   to {
+      opacity: 1;
+      scale: 1;
+   }
+}
+
+.seat {
    position: absolute;
    left: clamp(calc(var(--chip-w) / 2), calc(50% + var(--cos) * 44%), calc(100% - var(--chip-w) / 2));
    top: clamp(calc(var(--chip-h) / 2), calc(50% + var(--sin) * 44%), calc(100% - var(--chip-h) / 2));
    transform: translate(-50%, -50%);
    width: var(--chip-w);
+   z-index: 3;
+}
+
+.chip {
+   position: relative;
+   width: 100%;
    min-height: var(--chip-h);
    padding: 6px 8px 8px;
    display: flex;
@@ -208,7 +466,6 @@ const low = computed(() => props.timeFraction !== null && props.timeFraction < 0
    box-shadow: var(--c-shadow);
    text-align: center;
    overflow: hidden;
-   z-index: 3;
 }
 
 .chip.me {
@@ -280,6 +537,45 @@ const low = computed(() => props.timeFraction !== null && props.timeFraction < 0
    place-items: center;
 }
 
+/* Le prese fatte: un mazzetto di carte coperte accanto al riquadro, con il numero */
+.pile {
+   position: absolute;
+   top: 50%;
+   width: 22px;
+   height: 31px;
+   margin-top: -16px;
+}
+
+.pile.right {
+   left: calc(100% + 10px);
+}
+
+.pile.left {
+   right: calc(100% + 10px);
+}
+
+.pbk {
+   position: absolute;
+   --cw: 22px;
+}
+
+/* il numero delle prese sta sopra la pila, in un tondo scuro (come sul mazzo) */
+.pcount {
+   position: absolute;
+   left: 50%;
+   top: 50%;
+   transform: translate(-50%, -50%);
+   min-width: 16px;
+   padding: 0 4px;
+   border-radius: 999px;
+   background: var(--c-bg);
+   color: var(--c-text);
+   font-size: 0.7rem;
+   line-height: 16px;
+   text-align: center;
+   font-variant-numeric: tabular-nums;
+}
+
 /* Tempo rimasto: una barra che si accorcia lungo il bordo inferiore */
 .bar {
    position: absolute;
@@ -300,5 +596,14 @@ const low = computed(() => props.timeFraction !== null && props.timeFraction < 0
    margin: 4px 0 0;
    text-align: center;
    font-size: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+   .played,
+   .reveal,
+   .deckfront.shuffling .sheet {
+      animation: none;
+      transition: none;
+   }
 }
 </style>
