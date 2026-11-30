@@ -1,6 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import { HANDS } from './cards.js';
-import { startGame, applyAction, viewFor, currentTurn, forbiddenBidFor, autoAction, ACTIONS } from './game.js';
+import {
+   startGame as startGameDrawn,
+   drawDealer,
+   cardStrength,
+   changeableBidder,
+   applyAction,
+   viewFor,
+   currentTurn,
+   forbiddenBidFor,
+   autoAction,
+   ACTIONS,
+} from './game.js';
+import { createDeck } from './cards.js';
+
+// Nei test il dealer della prima mano è il posto 0, se non si dice altro (senza `firstDealer` si estrae a sorte)
+const startGame = (n, opts = {}) => startGameDrawn(n, { firstDealer: 0, ...opts });
 
 // Generatore pseudo-casuale riproducibile per i test
 function seeded(seed) {
@@ -416,5 +431,133 @@ describe('raccogliere la presa', () => {
          s = play(s, seat, viewFor(s, seat).playable[0]).state;
       }
       expect(autoAction(s, currentTurn(s))).toEqual({ type: 'collect' });
+   });
+});
+
+describe('estrazione del dealer', () => {
+   it('il dealer è chi pesca la carta più alta; le carte sono tutte diverse', () => {
+      for (let seed = 1; seed <= 40; seed++) {
+         const { cards, dealer } = drawDealer(5, seeded(seed));
+         expect(cards).toHaveLength(5);
+         expect(new Set(cards.map((c) => c.value + c.suit)).size).toBe(5);
+         const rankOf = (c) => ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].indexOf(c.value);
+         const best = Math.max(...cards.map(rankOf));
+         expect(rankOf(cards[dealer])).toBe(best); // nessuna carta con valore più alto
+      }
+   });
+
+   it('a parità di valore vince il seme più alto: fiori < quadri < cuori < picche; il valore conta più del seme', () => {
+      const card = (value, suit) => ({ value, suit });
+      expect(cardStrength(card('A', 'S'))).toBeGreaterThan(cardStrength(card('A', 'H')));
+      expect(cardStrength(card('A', 'H'))).toBeGreaterThan(cardStrength(card('A', 'D')));
+      expect(cardStrength(card('A', 'D'))).toBeGreaterThan(cardStrength(card('A', 'C')));
+      expect(cardStrength(card('K', 'S'))).toBeLessThan(cardStrength(card('A', 'C')));
+   });
+
+   it('estraendo a sorte, ogni posto può diventare dealer', () => {
+      const seen = new Set();
+      for (let seed = 1; seed <= 200 && seen.size < 6; seed++) seen.add(drawDealer(6, seeded(seed * 7)).dealer);
+      expect(seen.size).toBe(6);
+   });
+
+   it('startGame senza firstDealer estrae il dealer e la prima mano parte da lui', () => {
+      const s = startGameDrawn(5, { random: seeded(11) });
+      expect(s.draw.cards).toHaveLength(5);
+      expect(s.dealer).toBe(s.draw.dealer);
+      expect(s.firstDealer).toBe(s.draw.dealer);
+      expect(currentTurn(s)).toBe(s.dealer); // tocca a lui dare le carte
+   });
+
+   it("con firstDealer esplicito non c'è estrazione", () => {
+      const s = startGame(4, { random: seeded(12) });
+      expect(s.draw).toBeNull();
+      expect(s.dealer).toBe(0);
+   });
+
+   it("l'estrazione è pubblica fino a che il dealer dà le carte, poi sparisce", () => {
+      const s = startGameDrawn(4, { random: seeded(13) });
+      for (let seat = 0; seat < 4; seat++) expect(viewFor(s, seat).draw).toEqual(s.draw);
+      const after = applyAction(s, s.dealer, { type: 'deal' }).state;
+      expect(viewFor(after, 0).draw).toBeNull();
+   });
+
+   it('le mani dopo la prima ruotano dal dealer estratto', () => {
+      const random = seeded(14);
+      let s = startGameDrawn(4, { random });
+      const first = s.dealer;
+      s = playHand(everyoneBids(s), random);
+      expect(s.dealer).toBe((first + 1) % 4);
+   });
+});
+
+describe('cambiare la dichiarazione', () => {
+   // dealer 0: dichiarano nell'ordine 1, 2, 3, 0
+   const afterTwoBids = () => {
+      let s = dealt(4, seeded(40));
+      s = bid(s, 1, 2).state;
+      s = bid(s, 2, 1).state;
+      return s;
+   };
+
+   it("solo l'ultimo che ha dichiarato può cambiare, finché il prossimo non dichiara", () => {
+      const s = afterTwoBids(); // ha dichiarato 1 e 2; ora tocca a 3
+      expect(changeableBidder(s)).toBe(2);
+      expect(viewFor(s, 2).canChangeBid).toBe(true);
+      expect(viewFor(s, 1).canChangeBid).toBe(false); // il posto 1 ha già il giocatore dopo di sé che ha dichiarato
+      expect(viewFor(s, 3).canChangeBid).toBe(false);
+
+      const changed = bid(s, 2, 3);
+      expect(changed.state.bids[2]).toBe(3);
+      expect(currentTurn(changed.state)).toBe(3); // il turno non cambia
+   });
+
+   it('chi ha già un giocatore dopo di sé che ha dichiarato non può più cambiare', () => {
+      const s = afterTwoBids();
+      expect(bid(s, 1, 0).error).toMatch(/turno/);
+   });
+
+   it('appena dichiara il giocatore dopo, il precedente non può più cambiare', () => {
+      let s = afterTwoBids();
+      s = bid(s, 3, 1).state; // ora ha dichiarato anche il 3
+      expect(changeableBidder(s)).toBe(3);
+      expect(bid(s, 2, 0).error).toMatch(/turno/);
+   });
+
+   it('nessuno può cambiare prima che qualcuno abbia dichiarato, né a dichiarazioni finite', () => {
+      let s = dealt(4, seeded(41));
+      expect(changeableBidder(s)).toBeNull();
+      s = bid(s, 1, 1).state;
+      s = bid(s, 2, 1).state;
+      s = bid(s, 3, 1).state;
+      s = bid(s, 0, 3).state; // il dealer chiude le dichiarazioni
+      expect(s.phase).toBe('playing');
+      expect(changeableBidder(s)).toBeNull();
+      expect(viewFor(s, 0).canChangeBid).toBe(false);
+   });
+
+   it('il dealer non può cambiare: la sua dichiarazione chiude le dichiarazioni', () => {
+      let s = dealt(4, seeded(42));
+      s = bid(s, 1, 1).state;
+      s = bid(s, 2, 1).state;
+      s = bid(s, 3, 1).state;
+      expect(changeableBidder(s)).toBe(3); // tocca al dealer: può cambiare il 3, non lui
+      expect(viewFor(s, 0).canChangeBid).toBe(false);
+   });
+
+   it('rifiuta valori non validi e la stessa dichiarazione', () => {
+      const s = afterTwoBids();
+      expect(bid(s, 2, 99).error).toMatch(/non valida/);
+      expect(bid(s, 2, -1).error).toMatch(/non valida/);
+      expect(bid(s, 2, 1).error).toMatch(/già/); // era 1
+   });
+
+   it('cambiare cambia il numero vietato al dealer', () => {
+      let s = dealt(4, seeded(43)); // 7 carte
+      s = bid(s, 1, 2).state;
+      s = bid(s, 2, 2).state;
+      s = bid(s, 3, 1).state; // totale 5: al dealer è vietato il 2
+      expect(forbiddenBidFor(s, 0)).toBe(2);
+      s = bid(s, 3, 3).state; // il 3 cambia idea: totale 7, ora è vietato lo 0
+      expect(forbiddenBidFor(s, 0)).toBe(0);
    });
 });

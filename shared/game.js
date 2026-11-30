@@ -36,15 +36,36 @@ const sameCard = (a, b) => a.suit === b.suit && a.value === b.value;
 
 // ---------- Creazione ----------
 
-/** Nuova partita. `firstDealer` è il dealer della prima mano. */
-export function startGame(playerCount, { firstDealer = 0, random = Math.random } = {}) {
+// Il dealer della prima mano si estrae: ognuno pesca una carta dal mazzo mescolato e dà le carte chi ha la più alta
+// (a parità di valore vince il seme più alto: fiori < quadri < cuori < picche). Le carte pescate sono pubbliche.
+const SUIT_STRENGTH = { C: 0, D: 1, H: 2, S: 3 };
+/** Forza di una carta nell'estrazione: prima il valore, a parità il seme. */
+export const cardStrength = (card) => VALUES.indexOf(card.value) * 4 + SUIT_STRENGTH[card.suit];
+
+/** Estrae il dealer: { cards: [carta pescata da ogni posto], dealer: posto con la carta più alta }. */
+export function drawDealer(playerCount, random = Math.random) {
+   const cards = shuffle(createDeck(playerCount), random).slice(0, playerCount);
+   let dealer = 0;
+   cards.forEach((card, seat) => {
+      if (cardStrength(card) > cardStrength(cards[dealer])) dealer = seat;
+   });
+   return { cards, dealer };
+}
+
+/**
+ * Nuova partita. Senza `firstDealer` il dealer della prima mano viene estratto (vedi drawDealer);
+ * con `firstDealer` (di solito nei test) è quello indicato.
+ */
+export function startGame(playerCount, { firstDealer, random = Math.random } = {}) {
    if (!Number.isInteger(playerCount) || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS) {
       throw new Error(`Servono da ${MIN_PLAYERS} a ${MAX_PLAYERS} giocatori`);
    }
+   const draw = firstDealer === undefined ? drawDealer(playerCount, random) : null;
    return dealHand(
       {
          playerCount,
-         firstDealer,
+         firstDealer: draw ? draw.dealer : firstDealer,
+         draw, // l'estrazione del dealer: { cards, dealer }, oppure null
          handIndex: 0,
          totals: Array(playerCount).fill(0),
          history: [], // un elemento per mano chiusa: { bids, taken, points }
@@ -92,6 +113,17 @@ export function currentTurn(state) {
    return null;
 }
 
+/**
+ * Chi può ancora cambiare la sua dichiarazione: l'ultimo che ha dichiarato, finché chi viene dopo di lui non ha
+ * dichiarato a sua volta. (Il dealer dichiara per ultimo: la sua chiude le dichiarazioni, non si cambia.)
+ */
+export function changeableBidder(state) {
+   if (state.phase !== 'bidding') return null;
+   const order = bidOrder(state.dealer, state.playerCount);
+   const next = order.findIndex((seat) => state.bids[seat] === null); // chi deve dichiarare adesso
+   return next > 0 ? order[next - 1] : null;
+}
+
 /** Numero vietato al dealer, se tocca a lui dichiarare (altrimenti null). */
 export function forbiddenBidFor(state, seat) {
    if (state.phase !== 'bidding' || seat !== state.dealer || currentTurn(state) !== seat) return null;
@@ -108,6 +140,8 @@ export function forbiddenBidFor(state, seat) {
 export function applyAction(state, seat, action, { random = Math.random } = {}) {
    if (state.phase === 'finished') return { error: 'La partita è finita.' };
    if (!action || typeof action !== 'object') return { error: 'Azione non valida.' };
+   // chi ha appena dichiarato può cambiare idea finché il giocatore dopo di lui non dichiara
+   if (action.type === ACTIONS.BID && seat === changeableBidder(state)) return changeBid(state, seat, action.value);
    if (currentTurn(state) !== seat) return { error: 'Non è il tuo turno.' };
 
    if (action.type === ACTIONS.DEAL) return { state: { ...state, phase: 'bidding' } };
@@ -134,6 +168,14 @@ function bid(state, seat, value) {
    bids[seat] = value;
    const everyoneBid = bids.every((b) => b !== null);
    return { state: { ...state, bids, phase: everyoneBid ? 'playing' : 'bidding' } };
+}
+
+function changeBid(state, seat, value) {
+   if (!isValidBid(value, state.cards)) return { error: 'Dichiarazione non valida.' };
+   if (value === state.bids[seat]) return { error: `Hai già dichiarato ${value}.` };
+   const bids = [...state.bids];
+   bids[seat] = value;
+   return { state: { ...state, bids } };
 }
 
 function play(state, seat, card, random) {
@@ -232,6 +274,10 @@ export function viewFor(state, seat) {
       dealer: state.dealer,
       trump: dealing ? null : state.trump,
       // mazzo intero mentre si mescola, poi solo le carte rimaste dopo aver dato e scoperto la briscola
+      // l'estrazione del dealer si vede finché si dà la prima mano
+      draw: state.draw && state.handIndex === 0 && dealing ? state.draw : null,
+      // puoi ancora cambiare la tua dichiarazione (il giocatore dopo di te non ha ancora dichiarato)
+      canChangeBid: changeableBidder(state) === seat,
       deckCount: dealing ? (state.deckCount ?? 0) + state.playerCount * state.cards + 1 : (state.deckCount ?? 0),
       turn,
       seat,

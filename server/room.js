@@ -15,6 +15,7 @@ const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const TRICK_GRACE_MS = 1000; // dopo aver raccolto: il tempo dell'animazione
 const COLLECT_GRACE_MS = 2000; // a presa completa: gli altri leggono chi ha preso, poi tocca a chi raccoglie
 const DEAL_GRACE_MS = 3000; // mescolata prima di poter dare le carte
+const DRAW_GRACE_MS = 6000; // l'estrazione del dealer all'inizio: tutti guardano chi dà le carte
 const SUMMARY_GRACE_MS = 9000; // a fine mano il riepilogo dei punti: il dealer non deve avere fretta
 const BOT_DELAY_MS = 1300; // un bot (giocatore espulso) muove dopo un attimo, così si segue quello che fa
 
@@ -115,7 +116,7 @@ export class Room extends Server {
 
       this.state.game = startGame(this.state.players.length, { random });
       this.state.phase = 'playing';
-      await this.arm(DEAL_GRACE_MS); // il dealer ha il tempo di vedere mescolare
+      await this.arm(DEAL_GRACE_MS + DRAW_GRACE_MS); // si estrae il dealer, poi lui mescola
       await this.save();
       this.broadcastLobby();
       this.broadcastGame();
@@ -188,8 +189,17 @@ export class Room extends Server {
 
    /** Salva il nuovo stato di gioco, riarma il timer e avvisa tutti. */
    async commit(game) {
-      const trickClosed = game.lastTrick?.n !== this.state.game.lastTrick?.n;
+      const prev = this.state.game;
+      const trickClosed = game.lastTrick?.n !== prev.lastTrick?.n;
+      // chi ha solo cambiato la sua dichiarazione non ricarica il tempo di chi deve dichiarare
+      const countBids = (g) => g.bids.filter((b) => b !== null).length;
+      const bidChanged = prev.phase === 'bidding' && game.phase === 'bidding' && countBids(prev) === countBids(game);
       this.state.game = game;
+      if (bidChanged) {
+         await this.save();
+         this.broadcastGame();
+         return;
+      }
       // dopo una presa il tavolo resta in vista; prima di dare le carte il dealer mescola: niente fretta
       const grace =
          (trickClosed ? TRICK_GRACE_MS : 0) +

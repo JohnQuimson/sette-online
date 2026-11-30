@@ -253,7 +253,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                <!-- Quanto ha dichiarato: grande a fianco del nome finché tutti hanno dichiarato -->
                <div
                   v-if="showBids && view.bids[s.seat] !== null"
-                  :key="'bid' + s.seat + '-' + view.handIndex"
+                  :key="'bid' + s.seat + '-' + view.handIndex + '-' + view.bids[s.seat]"
                   class="bidflash"
                   :class="bidSide(s)"
                >

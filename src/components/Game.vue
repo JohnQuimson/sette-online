@@ -9,6 +9,7 @@ import TimerSelect from './TimerSelect.vue';
 import HandSummary from './HandSummary.vue';
 import FinalResults from './FinalResults.vue';
 import KickDialog from './KickDialog.vue';
+import DealerDraw from './DealerDraw.vue';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
 // Tre disposizioni (vedi gli stili in fondo):
@@ -88,6 +89,12 @@ watch(
 // ---------- riepilogo di fine mano e risultato finale ----------
 
 const summaryOpen = ref(false);
+// All'inizio della partita si estrae il dealer: l'estrazione si vede, poi il dealer mescola
+const drawOpen = ref(!!props.view.draw);
+watch(
+   () => props.view.draw,
+   (draw) => (drawOpen.value = !!draw),
+);
 const finalOpen = ref(true); // la classifica finale si vede a tutto schermo, poi si può tornare al tavolo
 // quando il dealer dà le carte il riepilogo non serve più
 watch(
@@ -164,7 +171,7 @@ watch(
 const shuffling = ref(false);
 let shuffleTimer = null;
 watch(
-   () => dealingPhase.value && !shown.value && !summaryOpen.value,
+   () => dealingPhase.value && !shown.value && !summaryOpen.value && !drawOpen.value,
    (on) => {
       clearTimeout(shuffleTimer);
       shuffling.value = on;
@@ -276,6 +283,18 @@ const canAct = computed(
 );
 const dealerName = computed(() => nameOf(props.view.dealer));
 
+// Tocca a te (dichiarare, giocare, raccogliere o dare le carte): un bordo arancione intorno alla pagina
+const myTurnBorder = computed(
+   () =>
+      myTurn.value &&
+      !finished.value &&
+      !paused.value &&
+      !shown.value &&
+      !dealing.value &&
+      !summaryOpen.value &&
+      !drawOpen.value,
+);
+
 const turnText = computed(() => {
    if (finished.value) return 'Partita finita';
    if (paused.value) return 'In pausa';
@@ -286,10 +305,15 @@ const turnText = computed(() => {
    return `Tocca a ${nameOf(props.view.turn)}`;
 });
 
+// Quante prese sono state dichiarate finora (in una mano ce ne sono `cards`: una per ogni carta a testa)
+const declaredTotal = computed(() => props.view.bids.reduce((sum, b) => sum + (b ?? 0), 0));
+
 const stepText = computed(() => {
    if (finished.value) return '';
-   if (dealingPhase.value) return 'si mescola';
-   return bidding.value ? 'dichiarazioni' : `presa ${props.view.trickNo} di ${props.view.cards}`;
+   if (dealingPhase.value) return props.view.draw && drawOpen.value ? 'si estrae il dealer' : 'si mescola';
+   return bidding.value
+      ? `dichiarate ${declaredTotal.value} su ${props.view.cards}`
+      : `presa ${props.view.trickNo} di ${props.view.cards}`;
 });
 
 const clock = computed(() => {
@@ -421,7 +445,9 @@ onBeforeUnmount(() => {
             <span class="hand-no">Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }}/{{ view.handsTotal }}</span>
             <template v-if="!finished">
                <span class="sep">·</span>
-               <span>{{ view.cards }} {{ view.cards === 1 ? 'carta' : 'carte' }}</span>
+               <span :title="`${view.cards} carte a testa, quindi ${view.cards} prese in palio`"
+                  >{{ view.cards }} {{ view.cards === 1 ? 'presa' : 'prese' }}</span
+               >
             </template>
             <template v-if="stepText">
                <span class="sep">·</span>
@@ -519,6 +545,7 @@ onBeforeUnmount(() => {
             @close="finalOpen = false"
             @new-game="emit('cancel')"
          />
+         <DealerDraw v-if="drawOpen && view.draw" :view="view" :players="players" @close="drawOpen = false" />
          <KickDialog v-if="kickOpen" :players="kickable" @close="kickOpen = false" @kick="doKick" />
 
          <!-- La carta più bassa del mazzo, che cambia con il numero di giocatori -->
@@ -526,9 +553,6 @@ onBeforeUnmount(() => {
             <span class="lowest-label">Carta più bassa</span>
             <span class="lowest-value">{{ lowestCard }}</span>
          </p>
-
-         <!-- Ultimi secondi: il numero grande al centro del tavolo -->
-         <div v-if="hurry" :key="secondsLeft" class="countdown" aria-hidden="true">{{ secondsLeft }}</div>
 
          <!-- Telefono in verticale: si gioca meglio girandolo -->
          <p v-if="!rotateHintClosed" class="rotate-hint">
@@ -565,7 +589,7 @@ onBeforeUnmount(() => {
 
             <!-- Il dealer dà le carte, dopo aver mescolato -->
             <button
-               v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen"
+               v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen && !drawOpen"
                type="button"
                class="btn btn-primary btn-lg wide-btn"
                :disabled="shuffling"
@@ -592,6 +616,32 @@ onBeforeUnmount(() => {
                <p v-if="view.forbiddenBid !== null" class="muted hint">
                   Da dealer non puoi dire {{ view.forbiddenBid }}.
                </p>
+               <p class="muted hint">Finora dichiarate {{ declaredTotal }} prese su {{ view.cards }}.</p>
+            </div>
+
+            <!-- Hai appena dichiarato: puoi cambiare finché il giocatore dopo di te non dichiara -->
+            <div
+               v-else-if="bidding && view.canChangeBid && !dealing && !paused"
+               class="bid-box"
+               role="group"
+               aria-labelledby="change-title"
+            >
+               <p id="change-title" class="bid-title">Hai dichiarato {{ myBid }}. Vuoi cambiare?</p>
+               <div class="bid-grid">
+                  <button
+                     v-for="n in bidOptions"
+                     :key="n"
+                     type="button"
+                     class="btn bid"
+                     :class="{ on: n === myBid }"
+                     :disabled="n === myBid"
+                     :aria-pressed="n === myBid"
+                     @click="emit('bid', n)"
+                  >
+                     {{ n }}
+                  </button>
+               </div>
+               <p class="muted hint">Puoi cambiare finché {{ nameOf(view.turn) }} non dichiara.</p>
             </div>
 
             <!-- Altrimenti: come stai andando in questa mano -->
@@ -617,6 +667,7 @@ onBeforeUnmount(() => {
       <div v-else class="hand-slot empty" aria-hidden="true"></div>
 
       <!-- Ultimi secondi: aura rossa intorno alla pagina -->
+      <div v-if="myTurnBorder && !hurry" class="turn-aura" aria-hidden="true"></div>
       <div v-if="hurry" class="hurry-aura" aria-hidden="true"></div>
       <p v-if="hurry" class="sr-only" role="alert">Mancano {{ secondsLeft }} secondi</p>
 
@@ -900,6 +951,25 @@ onBeforeUnmount(() => {
    color: var(--c-accent);
 }
 
+/* ---------- Tocca a te ---------- */
+
+.turn-aura {
+   position: fixed;
+   inset: 0;
+   z-index: 1300;
+   pointer-events: none;
+   box-shadow:
+      inset 0 0 0 5px var(--c-accent),
+      inset 0 0 70px 8px rgba(255, 138, 61, 0.32);
+   animation: turn-aura 1.8s ease-in-out infinite;
+}
+
+@keyframes turn-aura {
+   50% {
+      opacity: 0.6;
+   }
+}
+
 /* ---------- Ultimi secondi ---------- */
 
 .hurry-aura {
@@ -916,40 +986,6 @@ onBeforeUnmount(() => {
 @keyframes aura {
    50% {
       opacity: 0.45;
-   }
-}
-
-.countdown {
-   position: absolute;
-   left: 50%;
-   top: 50%;
-   z-index: 8;
-   transform: translate(-50%, -50%);
-   pointer-events: none;
-   color: #ff4d4d;
-   font-size: clamp(4rem, 16vmin, 9rem);
-   font-weight: 700;
-   line-height: 1;
-   font-variant-numeric: tabular-nums;
-   text-shadow:
-      0 0 24px rgba(255, 40, 40, 0.8),
-      0 4px 16px rgba(0, 0, 0, 0.8);
-   animation: count 1s ease-out both;
-}
-
-/* ogni secondo il numero "batte": arriva grande e si assesta */
-@keyframes count {
-   from {
-      transform: translate(-50%, -50%) scale(1.6);
-      opacity: 0;
-   }
-   25% {
-      transform: translate(-50%, -50%) scale(1);
-      opacity: 0.95;
-   }
-   to {
-      transform: translate(-50%, -50%) scale(0.92);
-      opacity: 0.8;
    }
 }
 
@@ -1094,6 +1130,14 @@ onBeforeUnmount(() => {
    display: grid;
    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
    gap: 8px;
+}
+
+.bid.on,
+.bid.on:disabled {
+   opacity: 1;
+   background: var(--c-accent);
+   border-color: var(--c-accent);
+   color: var(--c-accent-ink);
 }
 
 .bid {
@@ -1734,7 +1778,7 @@ onBeforeUnmount(() => {
    .board,
    .clock.low,
    .hurry-aura,
-   .countdown,
+   .turn-aura,
    .confirm-backdrop {
       animation: none;
    }
