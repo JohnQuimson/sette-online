@@ -103,6 +103,15 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    dispositivo si riceve lo stesso token, quindi si rientra allo stesso posto (le stanze non sanno nulla dei profili).
    5 PIN sbagliati bloccano il profilo (1 min, poi raddoppia fino a 1 h). Il PIN non si può recuperare. Lato app:
    [JoinForm.vue](src/components/JoinForm.vue) (Ospite / Accedi / Registrati), [src/lib/profile.js](src/lib/profile.js).
+   **Dealer estratto, cambio dichiarazione, bordo** (30/11): all'avvio il dealer della prima mano si **estrae**
+   (`drawDealer` in [shared/game.js](shared/game.js): ognuno pesca una carta dal mazzo mescolato, vince la più alta, a
+   parità il seme: fiori < quadri < cuori < picche; l'estrazione è pubblica in `view.draw` finché il dealer non dà le carte;
+   [DealerDraw.vue](src/components/DealerDraw.vue) gira le carte una a una). `startGame` senza `firstDealer` estrae; nei test
+   si passa `firstDealer: 0`. Chi ha appena dichiarato può **cambiare la dichiarazione** finché il giocatore dopo non ha
+   dichiarato (`changeableBidder`, `view.canChangeBid`; il dealer non può, la sua chiude le dichiarazioni; un cambio non
+   ricarica il tempo di chi deve dichiarare). In alto: "N prese" della mano e, in dichiarazione, "dichiarate X su N".
+   Quando tocca a te compare un bordo arancione intorno alla pagina (`.turn-aura`); negli ultimi 5 s resta l'aura rossa e il
+   ticchettio, ma **non** più il numero grande sul tavolo (il tempo si legge solo accanto al turno).
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).
