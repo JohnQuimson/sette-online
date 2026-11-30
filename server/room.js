@@ -4,7 +4,7 @@
 import { Server } from 'partyserver';
 import { MIN_PLAYERS, MAX_PLAYERS } from '../shared/cards.js';
 import { S, C, ERRORS, TURN_SECONDS_OPTIONS, MAX_SPECTATORS, cleanName, isValidRoomCode } from '../shared/protocol.js';
-import { startGame, applyAction, viewFor, currentTurn, autoAction, ACTIONS } from '../shared/game.js';
+import { startGame, drawDealer, applyAction, viewFor, currentTurn, autoAction, ACTIONS } from '../shared/game.js';
 
 const STATE_KEY = 'state';
 
@@ -15,29 +15,61 @@ const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const TRICK_GRACE_MS = 1000; // dopo aver raccolto: il tempo dell'animazione
 const COLLECT_GRACE_MS = 2000; // a presa completa: gli altri leggono chi ha preso, poi tocca a chi raccoglie
 const DEAL_GRACE_MS = 3000; // mescolata prima di poter dare le carte
-const DRAW_GRACE_MS = 6000; // l'estrazione del dealer all'inizio: tutti guardano chi dà le carte
 const SUMMARY_GRACE_MS = 9000; // a fine mano il riepilogo dei punti: il dealer non deve avere fretta
 const BOT_DELAY_MS = 1300; // un bot (giocatore espulso) muove dopo un attimo, così si segue quello che fa
+const ROOM_TTL_MS = 6 * 60 * 60 * 1000; // una stanza rimasta vuota per 6 ore viene chiusa e cancellata
+
+/** Lo stato di una stanza nuova (e di una stanza appena chiusa). */
+const freshState = () => ({
+   phase: 'lobby',
+   players: [], // [{ token, name, seat, bot? }] — bot: espulso a partita iniziata, gioca il server
+   banned: [], // token espulsi: non possono più entrare in questa stanza
+   draw: null, // il dealer estratto in sala d'attesa: { cards, dealer, n, key }; si azzera se cambiano i giocatori
+   drawCount: 0, // quante estrazioni in questa stanza (il `key` di ognuna, così l'app sa quando animarla)
+   game: null, // vedi shared/game.js
+   turnSeconds: 0, // secondi per mossa, 0 = nessun limite
+   paused: false,
+   deadline: null, // quando scade il turno in corso (ms), null se non c'è timer o è in pausa
+   pausedRemaining: null, // ms che restavano quando l'host ha messo in pausa
+   emptySince: null, // da quando non c'è più nessuno collegato (ms): dopo ROOM_TTL_MS la stanza si chiude
+});
 
 export class Room extends Server {
    // La stanza può "dormire" tra un messaggio e l'altro senza chiudere le connessioni (gratis e senza costi di attesa)
    static options = { hibernate: true };
 
    /** Stato salvato: sopravvive a riavvii e ibernazione */
-   state = {
-      phase: 'lobby',
-      players: [], // [{ token, name, seat, bot? }] — bot: espulso a partita iniziata, gioca il server
-      banned: [], // token espulsi: non possono più entrare in questa stanza
-      game: null, // vedi shared/game.js
-      turnSeconds: 0, // secondi per mossa, 0 = nessun limite
-      paused: false,
-      deadline: null, // quando scade il turno in corso (ms), null se non c'è timer o è in pausa
-      pausedRemaining: null, // ms che restavano quando l'host ha messo in pausa
-   };
+   state = freshState();
 
    async onStart() {
       // il merge tiene valide anche le stanze salvate prima che esistesse `game`
       this.state = { ...this.state, ...(await this.ctx.storage.get(STATE_KEY)) };
+   }
+
+   /**
+    * Un solo allarme per stanza: scatta alla prima di due scadenze, il turno in corso (timer e bot)
+    * e la chiusura di una stanza abbandonata.
+    */
+   async schedule() {
+      const { deadline, emptySince } = this.state;
+      const times = [deadline, emptySince === null ? null : emptySince + ROOM_TTL_MS].filter((t) => t !== null);
+      if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
+      else await this.ctx.storage.deleteAlarm();
+   }
+
+   /** Qualcuno è tornato nella stanza: non è più abbandonata. */
+   async markActive() {
+      if (this.state.emptySince === null) return;
+      this.state.emptySince = null;
+      await this.save();
+      await this.schedule();
+   }
+
+   /** Stanza abbandonata da troppo tempo: si cancella tutto. Il codice potrà essere riusato per una stanza nuova. */
+   async expire() {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      this.state = freshState();
    }
 
    async save() {
@@ -55,6 +87,7 @@ export class Room extends Server {
       if (this.state.banned.includes(token)) {
          return this.reject(conn, ERRORS.KICKED, 'Sei stato rimosso da questa stanza.');
       }
+      await this.markActive();
 
       let player = this.state.players.find((p) => p.token === token);
 
@@ -79,6 +112,7 @@ export class Room extends Server {
          }
          player = { token, name, seat: this.state.players.length };
          this.state.players.push(player);
+         this.state.draw = null; // il tavolo è cambiato: si estrae di nuovo
       } else if (this.state.phase === 'lobby') {
          player.name = name; // in sala d'attesa si può cambiare nome rientrando
       }
@@ -90,8 +124,15 @@ export class Room extends Server {
       this.sendGame(conn); // chi rientra a metà partita ritrova subito il tavolo
    }
 
-   onClose(conn) {
+   async onClose(conn) {
       this.broadcastLobby(conn.id);
+      // se era l'ultimo collegato, parte il conto alla rovescia per chiudere la stanza
+      const others = [...this.getConnections()].filter((c) => c.id !== conn.id);
+      if (!others.length && this.state.players.length && this.state.emptySince === null) {
+         this.state.emptySince = Date.now();
+         await this.save();
+         await this.schedule();
+      }
    }
 
    async onMessage(conn, raw) {
@@ -105,6 +146,7 @@ export class Room extends Server {
       if (!player || !msg || typeof msg !== 'object')
          return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non valido.');
 
+      if (msg.type === C.DRAW) return this.drawForDealer(conn, player);
       if (msg.type === C.START) return this.start(conn, player);
       if (msg.type === C.DEAL) return this.act(conn, player, { type: ACTIONS.DEAL });
       if (msg.type === C.BID) return this.act(conn, player, { type: ACTIONS.BID, value: msg.value });
@@ -119,6 +161,24 @@ export class Room extends Server {
 
    // ---------- azioni ----------
 
+   /** L'host estrae (o ri-estrae) il dealer: ognuno pesca una carta, vince la più alta. Lo vedono tutti. */
+   async drawForDealer(conn, player) {
+      if (this.state.phase !== 'lobby') return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è già iniziata.');
+      if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può estrarre.');
+      if (this.state.players.length < MIN_PLAYERS) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, `Servono almeno ${MIN_PLAYERS} giocatori.`);
+      }
+
+      this.state.drawCount += 1;
+      this.state.draw = {
+         ...drawDealer(this.state.players.length, random),
+         n: this.state.players.length,
+         key: this.state.drawCount,
+      };
+      await this.save();
+      this.broadcastLobby();
+   }
+
    async start(conn, player) {
       if (this.state.phase !== 'lobby') return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è già iniziata.');
       if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può avviare.');
@@ -126,9 +186,15 @@ export class Room extends Server {
          return this.deny(conn, ERRORS.NOT_ALLOWED, `Servono almeno ${MIN_PLAYERS} giocatori.`);
       }
 
-      this.state.game = startGame(this.state.players.length, { random });
+      const draw = this.state.draw;
+      if (!draw || draw.n !== this.state.players.length) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Prima estrai il dealer.');
+      }
+
+      this.state.game = startGame(this.state.players.length, { random, firstDealer: draw.dealer });
+      this.state.draw = null;
       this.state.phase = 'playing';
-      await this.arm(DEAL_GRACE_MS + DRAW_GRACE_MS); // si estrae il dealer, poi lui mescola
+      await this.arm(DEAL_GRACE_MS); // il dealer estratto mescola
       await this.save();
       this.broadcastLobby();
       this.broadcastGame();
@@ -153,11 +219,12 @@ export class Room extends Server {
       this.state.game = null;
       // chi era stato espulso a partita iniziata (e giocava il bot) non torna in sala d'attesa
       this.state.players = this.state.players.filter((p) => !p.bot);
+      this.state.draw = null; // al prossimo avvio si estrae di nuovo
       this.renumber();
       this.state.paused = false;
       this.state.pausedRemaining = null;
       this.state.deadline = null;
-      await this.ctx.storage.deleteAlarm();
+      await this.schedule();
       await this.save();
       this.welcomeAll(); // i posti possono essere cambiati
       this.broadcast(JSON.stringify({ type: S.CANCELLED, by: player.name }));
@@ -182,6 +249,7 @@ export class Room extends Server {
          target.bot = true;
       } else {
          this.state.players = this.state.players.filter((p) => p !== target);
+         this.state.draw = null; // il tavolo è cambiato: si estrae di nuovo
          this.renumber();
       }
 
@@ -257,7 +325,7 @@ export class Room extends Server {
          this.state.paused = true;
          this.state.pausedRemaining = left;
          this.state.deadline = null;
-         await this.ctx.storage.deleteAlarm();
+         await this.schedule();
       } else {
          const left = this.state.pausedRemaining;
          this.state.paused = false;
@@ -277,22 +345,15 @@ export class Room extends Server {
       const live = s.phase === 'playing' && s.game && s.game.phase !== 'finished' && !s.paused;
       if (!live) {
          s.deadline = null;
-         await this.ctx.storage.deleteAlarm();
-         return;
-      }
-      // tocca a un bot: muove da solo dopo un attimo, anche senza timer
-      if (this.isBotTurn()) {
+      } else if (this.isBotTurn()) {
+         // tocca a un bot: muove da solo dopo un attimo, anche senza timer
          s.deadline = Date.now() + extraMs + BOT_DELAY_MS;
-         await this.ctx.storage.setAlarm(s.deadline);
-         return;
-      }
-      if (!s.turnSeconds) {
+      } else if (!s.turnSeconds) {
          s.deadline = null;
-         await this.ctx.storage.deleteAlarm();
-         return;
+      } else {
+         s.deadline = Date.now() + (remainingMs ?? s.turnSeconds * 1000 + extraMs);
       }
-      s.deadline = Date.now() + (remainingMs ?? s.turnSeconds * 1000 + extraMs);
-      await this.ctx.storage.setAlarm(s.deadline);
+      await this.schedule();
    }
 
    /** L'host espelle uno spettatore: non può più rientrare a guardare. */
@@ -331,8 +392,14 @@ export class Room extends Server {
    /** Tempo scaduto: il server gioca al posto di chi non ha mosso. */
    async onAlarm() {
       const s = this.state;
-      if (s.phase !== 'playing' || s.paused || s.deadline === null) return;
-      if (Date.now() < s.deadline - 50) return await this.ctx.storage.setAlarm(s.deadline); // allarme in anticipo
+
+      // stanza abbandonata da troppo tempo (e ancora vuota): si chiude
+      if (s.emptySince !== null && Date.now() >= s.emptySince + ROOM_TTL_MS && ![...this.getConnections()].length) {
+         return await this.expire();
+      }
+
+      if (s.phase !== 'playing' || s.paused || s.deadline === null) return await this.schedule();
+      if (Date.now() < s.deadline - 50) return await this.schedule(); // allarme in anticipo
 
       const seat = currentTurn(s.game);
       if (seat === null) return;
@@ -417,6 +484,9 @@ export class Room extends Server {
             phase: this.state.phase,
             turnSeconds: this.state.turnSeconds,
             spectators: this.spectatorList(excludeId).map(({ id, name }) => ({ id, name })),
+            draw: this.state.draw
+               ? { cards: this.state.draw.cards, dealer: this.state.draw.dealer, key: this.state.draw.key }
+               : null,
             players: this.state.players.map((p) => ({
                seat: p.seat,
                name: p.name,

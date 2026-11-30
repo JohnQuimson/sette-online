@@ -8,7 +8,8 @@
 /** Messaggi dal server all'app */
 export const S = {
    WELCOME: 'welcome', // { seat, spectator } — il tuo posto al tavolo (seat null se stai solo guardando)
-   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot }], spectators: [{ id, name }], phase, turnSeconds }
+   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot }], spectators: [{ id, name }], phase, turnSeconds,
+   //            draw: null | { cards, dealer, key } } — l'estrazione del dealer fatta in sala d'attesa
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    ERROR: 'error', // { code, message }
@@ -16,7 +17,8 @@ export const S = {
 
 /** Messaggi dall'app al server */
 export const C = {
-   START: 'start', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori
+   DRAW: 'draw', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori: estrae (o ri-estrae) il dealer
+   START: 'start', // {} — solo l'host, dopo l'estrazione del dealer: avvia la partita
    DEAL: 'deal', // {} — il dealer dà le carte (dopo averle mescolate)
    BID: 'bid', // { value } — dichiarazione
    PLAY: 'play', // { card: { suit, value } } — carta giocata

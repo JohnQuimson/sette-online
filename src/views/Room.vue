@@ -1,11 +1,12 @@
 <script setup>
 import { ref, computed, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
-import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
+import { MIN_PLAYERS, MAX_PLAYERS, SUIT_SYMBOLS } from '@shared/cards.js';
 import { S, C, ERRORS, cleanName } from '@shared/protocol.js';
 import Game from '@/components/Game.vue';
 import TimerSelect from '@/components/TimerSelect.vue';
 import JoinForm from '@/components/JoinForm.vue';
+import DealerDraw from '@/components/DealerDraw.vue';
 import { connectRoom } from '@/lib/room.js';
 import { getSavedName, saveName, isProfile, logout } from '@/lib/identity.js';
 
@@ -21,6 +22,10 @@ const status = ref('idle'); // idle | connecting | open | closed
 const mySeat = ref(null);
 const spectator = ref(false); // sto solo guardando (nessun posto, nessuna carta)
 const spectators = ref([]); // chi sta guardando: [{ id, name }]
+const lobbyDraw = ref(null); // il dealer estratto in sala d'attesa: { cards, dealer, key }, oppure null
+const drawOpen = ref(false); // l'estrazione animata si sta vedendo
+let lobbySeen = false; // il primo messaggio della sala non anima un'estrazione già fatta
+let lastDrawKey = null;
 const players = ref([]);
 const game = ref(null); // la partita vista dal mio posto, quando è iniziata
 const timer = ref({ seconds: 0, paused: false, remainingMs: null }); // timer per mossa e pausa, dal server
@@ -43,6 +48,12 @@ const missing = computed(() => Math.max(0, MIN_PLAYERS - players.value.length));
 const emptySeats = computed(() => Math.max(0, MAX_PLAYERS - players.value.length));
 const isHost = computed(() => mySeat.value === 0);
 
+// La carta pescata da ogni giocatore nell'estrazione e chi è il dealer
+const drawnCard = (seat) => lobbyDraw.value?.cards[seat] ?? null;
+const cardText = (card) => `${card.value}${SUIT_SYMBOLS[card.suit]}`;
+const isRed = (card) => card.suit === 'H' || card.suit === 'D';
+const dealerName = computed(() => players.value.find((p) => p.seat === lobbyDraw.value?.dealer)?.name ?? '');
+
 function handleMessage(msg) {
    if (msg.type === S.WELCOME) {
       mySeat.value = msg.seat;
@@ -51,10 +62,23 @@ function handleMessage(msg) {
    } else if (msg.type === S.LOBBY) {
       players.value = msg.players;
       spectators.value = msg.spectators ?? [];
+      // un'estrazione nuova (anche una ripetuta) si vede girare a tutti; se arrivi dopo, trovi già il risultato
+      const draw = msg.draw ?? null;
+      if (!lobbySeen) lastDrawKey = draw?.key ?? null;
+      else if (draw && draw.key !== lastDrawKey) {
+         lastDrawKey = draw.key;
+         drawOpen.value = true;
+      } else if (!draw) {
+         lastDrawKey = null;
+         drawOpen.value = false;
+      }
+      lobbySeen = true;
+      lobbyDraw.value = draw;
       turnSeconds.value = msg.turnSeconds ?? 0;
       // si è tornati in sala d'attesa (partita annullata, anche mentre eri scollegato): via il tavolo
       if (msg.phase === 'lobby') game.value = null;
    } else if (msg.type === S.GAME) {
+      drawOpen.value = false;
       game.value = msg.view;
       timer.value = msg.timer;
       timerAt.value = Date.now();
@@ -74,6 +98,7 @@ function send(message) {
    socket?.send(JSON.stringify(message));
 }
 
+const drawDealerNow = () => send({ type: C.DRAW });
 const startGame = () => send({ type: C.START });
 const setTurnSeconds = (seconds) => send({ type: C.SETTINGS, turnSeconds: seconds });
 const setPause = (paused) => send({ type: C.PAUSE, paused });
@@ -228,6 +253,14 @@ onBeforeUnmount(() => {
             @kick="kickPlayer"
          />
 
+         <DealerDraw
+            v-else-if="drawOpen && lobbyDraw"
+            :draw="lobbyDraw"
+            :players="players"
+            :my-seat="mySeat ?? -1"
+            @close="drawOpen = false"
+         />
+
          <section v-else class="panel" aria-labelledby="players-title">
             <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
@@ -242,6 +275,10 @@ onBeforeUnmount(() => {
                   <span class="seat-name">{{ p.name }}</span>
                   <span v-if="p.seat === mySeat" class="tag">tu</span>
                   <span v-if="p.host" class="tag host">crea la partita</span>
+                  <span v-if="drawnCard(p.seat)" class="drawn" :class="{ red: isRed(drawnCard(p.seat)) }">{{
+                     cardText(drawnCard(p.seat))
+                  }}</span>
+                  <span v-if="lobbyDraw && lobbyDraw.dealer === p.seat" class="tag dealer-tag">dealer</span>
 
                   <!-- Solo l'host può espellere: prima si chiede conferma -->
                   <template v-if="isHost && !p.host">
@@ -299,17 +336,26 @@ onBeforeUnmount(() => {
                <template v-if="missing > 0">
                   Servono almeno {{ MIN_PLAYERS }} giocatori: ne mancano {{ missing }}.
                </template>
-               <template v-else-if="isHost">Ci siete tutti? Avvia la partita.</template>
-               <template v-else>Aspettiamo che {{ players[0]?.name }} avvii la partita.</template>
+               <template v-else-if="isHost && !lobbyDraw">Ci siete tutti? Estrai il dealer.</template>
+               <template v-else-if="isHost">Il dealer è {{ dealerName }}. Avvia la partita.</template>
+               <template v-else-if="!lobbyDraw">Aspettiamo che {{ players[0]?.name }} estragga il dealer.</template>
+               <template v-else>
+                  Il dealer è {{ dealerName }}. Aspettiamo che {{ players[0]?.name }} avvii la partita.
+               </template>
             </p>
-            <button
-               v-if="isHost && missing === 0"
-               type="button"
-               class="btn btn-primary btn-lg start"
-               @click="startGame"
-            >
-               Avvia la partita
-            </button>
+
+            <!-- Prima si estrae il dealer, poi si avvia; l'estrazione si può ripetere -->
+            <template v-if="isHost && missing === 0">
+               <button v-if="!lobbyDraw" type="button" class="btn btn-primary btn-lg start" @click="drawDealerNow">
+                  Estrai dealer
+               </button>
+               <div v-else class="start-row">
+                  <button type="button" class="btn btn-primary btn-lg start" @click="startGame">
+                     Avvia la partita
+                  </button>
+                  <button type="button" class="btn redraw" @click="drawDealerNow">Estrai di nuovo</button>
+               </div>
+            </template>
          </section>
       </template>
    </main>
@@ -334,6 +380,47 @@ onBeforeUnmount(() => {
    max-width: 1680px;
    padding: 4px 16px 8px;
    gap: 0;
+}
+
+.drawn {
+   padding: 2px 9px;
+   border-radius: 8px;
+   background: #fffdf9;
+   color: #1b1d22;
+   font-size: 0.85rem;
+   font-weight: 800;
+   font-variant-numeric: tabular-nums;
+}
+
+.drawn.red {
+   color: #cf3333;
+}
+
+.tag.dealer-tag {
+   background: var(--c-accent);
+   color: var(--c-accent-ink);
+   font-weight: 800;
+}
+
+.start-row {
+   display: flex;
+   flex-direction: column;
+   align-items: stretch;
+   gap: 10px;
+}
+
+.start-row .start {
+   width: 100%;
+}
+
+/* il pulsantino per ripetere l'estrazione: piccolo, sotto il pulsante principale */
+.redraw {
+   align-self: center;
+   min-height: 40px;
+   margin-top: 0;
+   padding: 0 18px;
+   font-size: 0.9rem;
+   white-space: nowrap;
 }
 
 .invites {

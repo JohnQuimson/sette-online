@@ -103,11 +103,16 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    dispositivo si riceve lo stesso token, quindi si rientra allo stesso posto (le stanze non sanno nulla dei profili).
    5 PIN sbagliati bloccano il profilo (1 min, poi raddoppia fino a 1 h). Il PIN non si può recuperare. Lato app:
    [JoinForm.vue](src/components/JoinForm.vue) (Ospite / Accedi / Registrati), [src/lib/profile.js](src/lib/profile.js).
-   **Dealer estratto, cambio dichiarazione, bordo** (30/11): all'avvio il dealer della prima mano si **estrae**
-   (`drawDealer` in [shared/game.js](shared/game.js): ognuno pesca una carta dal mazzo mescolato, vince la più alta, a
-   parità il seme: fiori < quadri < cuori < picche; l'estrazione è pubblica in `view.draw` finché il dealer non dà le carte;
-   [DealerDraw.vue](src/components/DealerDraw.vue) gira le carte una a una). `startGame` senza `firstDealer` estrae; nei test
-   si passa `firstDealer: 0`. Chi ha appena dichiarato può **cambiare la dichiarazione** finché il giocatore dopo non ha
+   **Dealer estratto, cambio dichiarazione, bordo** (30/11): il dealer della prima mano si **estrae in sala d'attesa**:
+   l'host preme "Estrai dealer" (`C.DRAW`, minimo 4 giocatori), il server estrae (`drawDealer` in
+   [shared/game.js](shared/game.js): ognuno pesca una carta dal mazzo mescolato, vince la più alta, a parità il seme: fiori <
+   quadri < cuori < picche) e manda l'estrazione a tutti in `lobby.draw = { cards, dealer, key }`;
+   [DealerDraw.vue](src/components/DealerDraw.vue) gira le carte una a una per tutti (anche per gli spettatori), poi nella lista
+   ogni giocatore ha la sua carta e il dealer il tag. Compaiono "Avvia la partita" e il pulsantino "Estrai di nuovo" (`key`
+   cresce a ogni estrazione, così l'app sa quando animare). `C.START` senza estrazione è rifiutato; l'estrazione si azzera se
+   cambiano i giocatori (nuovo ingresso, espulsione) o se la partita viene annullata. La partita parte con
+   `startGame(..., { firstDealer })`: nessuna estrazione nella partita (`view.draw` resta solo per `startGame` senza
+   `firstDealer`, usato nei test). Chi ha appena dichiarato può **cambiare la dichiarazione** finché il giocatore dopo non ha
    dichiarato (`changeableBidder`, `view.canChangeBid`; il dealer non può, la sua chiude le dichiarazioni; un cambio non
    ricarica il tempo di chi deve dichiarare). In alto: "N prese" della mano e, in dichiarazione, "dichiarate X su N".
    Quando tocca a te compare un bordo arancione intorno alla pagina (`.turn-aura`); negli ultimi 5 s resta l'aura rossa e il
@@ -121,6 +126,14 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    del dispositivo è già di un giocatore, rientra al suo posto anche con il link per guardare. L'host vede chi guarda
    (`lobby.spectators`, senza token), può espellerlo (`C.KICK { spectator: id }`, token in `banned`) e in sala d'attesa chi
    guardava può passare a giocare ("Voglio giocare").
+   **Telefono: icona ⓘ e stanze abbandonate** (30/11): sotto i 600px di larghezza o i 540px di altezza (telefono, in
+   verticale e in orizzontale) la carta più bassa e i dati secondari (codice stanza, prese in palio, passo, spettatori)
+   spariscono dalla vista e stanno nella finestra aperta dall'icona ⓘ accanto a "Mano N/14" in `Game.vue` (`infoOpen`; Esc
+   la chiude). Su tablet e PC restano com'erano. Una stanza **rimasta senza nessuno collegato per 6 ore**
+   (`ROOM_TTL_MS` in `server/room.js`) si cancella da sola: `state.emptySince` parte quando se ne va l'ultimo
+   (`onClose`) e si azzera quando qualcuno rientra (`markActive`); l'allarme del Durable Object è uno solo, `schedule()`
+   sceglie la prima tra scadenza del turno e scadenza della stanza; allo scadere `expire()` fa `deleteAll()` e il codice
+   può essere riusato. Stanze con qualcuno collegato non si chiudono mai.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

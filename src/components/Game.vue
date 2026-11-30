@@ -9,7 +9,6 @@ import TimerSelect from './TimerSelect.vue';
 import HandSummary from './HandSummary.vue';
 import FinalResults from './FinalResults.vue';
 import KickDialog from './KickDialog.vue';
-import DealerDraw from './DealerDraw.vue';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
 // Tre disposizioni (vedi gli stili in fondo):
@@ -91,12 +90,6 @@ watch(
 // ---------- riepilogo di fine mano e risultato finale ----------
 
 const summaryOpen = ref(false);
-// All'inizio della partita si estrae il dealer: l'estrazione si vede, poi il dealer mescola
-const drawOpen = ref(!!props.view.draw);
-watch(
-   () => props.view.draw,
-   (draw) => (drawOpen.value = !!draw),
-);
 const finalOpen = ref(true); // la classifica finale si vede a tutto schermo, poi si può tornare al tavolo
 // quando il dealer dà le carte il riepilogo non serve più
 watch(
@@ -109,6 +102,7 @@ watch(
 // ---------- espellere un giocatore (solo l'host) ----------
 
 const kickOpen = ref(false);
+const infoOpen = ref(false); // su telefono: la finestra con i dati non rilevanti (icona ⓘ)
 const kickable = computed(() => props.players.filter((p) => !p.host && !p.bot && p.seat !== props.view.seat));
 // `target`: { seat } di un giocatore oppure { spectator: id } di chi guarda
 function doKick(target) {
@@ -174,7 +168,7 @@ watch(
 const shuffling = ref(false);
 let shuffleTimer = null;
 watch(
-   () => dealingPhase.value && !shown.value && !summaryOpen.value && !drawOpen.value,
+   () => dealingPhase.value && !shown.value && !summaryOpen.value,
    (on) => {
       clearTimeout(shuffleTimer);
       shuffling.value = on;
@@ -288,14 +282,7 @@ const dealerName = computed(() => nameOf(props.view.dealer));
 
 // Tocca a te (dichiarare, giocare, raccogliere o dare le carte): un bordo arancione intorno alla pagina
 const myTurnBorder = computed(
-   () =>
-      myTurn.value &&
-      !finished.value &&
-      !paused.value &&
-      !shown.value &&
-      !dealing.value &&
-      !summaryOpen.value &&
-      !drawOpen.value,
+   () => myTurn.value && !finished.value && !paused.value && !shown.value && !dealing.value && !summaryOpen.value,
 );
 
 const turnText = computed(() => {
@@ -313,7 +300,7 @@ const declaredTotal = computed(() => props.view.bids.reduce((sum, b) => sum + (b
 
 const stepText = computed(() => {
    if (finished.value) return '';
-   if (dealingPhase.value) return props.view.draw && drawOpen.value ? 'si estrae il dealer' : 'si mescola';
+   if (dealingPhase.value) return 'si mescola';
    return bidding.value
       ? `dichiarate ${declaredTotal.value} su ${props.view.cards}`
       : `presa ${props.view.trickNo} di ${props.view.cards}`;
@@ -411,7 +398,8 @@ function closeBoard() {
 
 function onKey(event) {
    if (event.key !== 'Escape') return;
-   if (confirmCancel.value) confirmCancel.value = false;
+   if (infoOpen.value) infoOpen.value = false;
+   else if (confirmCancel.value) confirmCancel.value = false;
    else if (boardOpen.value) closeBoard();
 }
 window.addEventListener('keydown', onKey);
@@ -444,22 +432,35 @@ onBeforeUnmount(() => {
       <!-- Sempre visibile: stanza, mano, di chi è il turno, tempo -->
       <header class="bar">
          <div class="info">
-            <span class="room-code" title="Codice della stanza">{{ code }}</span>
+            <span class="room-code extra" title="Codice della stanza">{{ code }}</span>
             <span class="hand-no">Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }}/{{ view.handsTotal }}</span>
-            <template v-if="!finished">
-               <span class="sep">·</span>
-               <span :title="`${view.cards} carte a testa, quindi ${view.cards} prese in palio`"
-                  >{{ view.cards }} {{ view.cards === 1 ? 'presa' : 'prese' }}</span
+            <!-- su telefono questi dati stanno nell'icona ⓘ -->
+            <span class="extra extra-group">
+               <template v-if="!finished">
+                  <span class="sep">·</span>
+                  <span :title="`${view.cards} carte a testa, quindi ${view.cards} prese in palio`"
+                     >{{ view.cards }} {{ view.cards === 1 ? 'presa' : 'prese' }}</span
+                  >
+               </template>
+               <template v-if="stepText">
+                  <span class="sep">·</span>
+                  <span class="muted">{{ stepText }}</span>
+               </template>
+               <span
+                  v-if="!spectating && spectators.length"
+                  class="muted"
+                  :title="spectators.map((s) => s.name).join(', ')"
+                  >· {{ spectators.length }} a guardare</span
                >
-            </template>
-            <template v-if="stepText">
-               <span class="sep">·</span>
-               <span class="muted">{{ stepText }}</span>
-            </template>
+            </span>
             <span v-if="spectating" class="watch-tag">Stai guardando</span>
-            <span v-else-if="spectators.length" class="muted" :title="spectators.map((s) => s.name).join(', ')"
-               >· {{ spectators.length }} a guardare</span
-            >
+            <button type="button" class="info-btn" aria-label="Informazioni sulla partita" @click="infoOpen = true">
+               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+                  <path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                  <circle cx="12" cy="7.5" r="1.4" fill="currentColor" />
+               </svg>
+            </button>
          </div>
 
          <div
@@ -553,7 +554,6 @@ onBeforeUnmount(() => {
             @close="finalOpen = false"
             @new-game="emit('cancel')"
          />
-         <DealerDraw v-if="drawOpen && view.draw" :view="view" :players="players" @close="drawOpen = false" />
          <KickDialog
             v-if="kickOpen"
             :players="kickable"
@@ -567,6 +567,36 @@ onBeforeUnmount(() => {
             <span class="lowest-label">Carta più bassa</span>
             <span class="lowest-value">{{ lowestCard }}</span>
          </p>
+
+         <!-- Su telefono: i dati non rilevanti si aprono dall'icona ⓘ -->
+         <div v-if="infoOpen" class="confirm-backdrop" @click.self="infoOpen = false">
+            <section class="confirm info-card" role="dialog" aria-modal="true" aria-labelledby="info-title">
+               <h2 id="info-title">Informazioni</h2>
+               <dl class="info-list">
+                  <dt>Stanza</dt>
+                  <dd class="room-code">{{ code }}</dd>
+                  <dt>Mano</dt>
+                  <dd>{{ Math.min(view.handIndex + 1, view.handsTotal) }} di {{ view.handsTotal }}</dd>
+                  <template v-if="!finished">
+                     <dt>Prese in palio</dt>
+                     <dd>{{ view.cards }}</dd>
+                  </template>
+                  <dt>Carta più bassa</dt>
+                  <dd class="lowest-value">{{ lowestCard }}</dd>
+                  <dt>Giocatori</dt>
+                  <dd>{{ view.playerCount }}</dd>
+                  <template v-if="spectators.length">
+                     <dt>A guardare</dt>
+                     <dd>{{ spectators.map((s) => s.name).join(', ') }}</dd>
+                  </template>
+                  <template v-if="stepText">
+                     <dt>Adesso</dt>
+                     <dd>{{ stepText }}</dd>
+                  </template>
+               </dl>
+               <button type="button" class="btn btn-lg" @click="infoOpen = false">Chiudi</button>
+            </section>
+         </div>
 
          <!-- Telefono in verticale: si gioca meglio girandolo -->
          <p v-if="!rotateHintClosed" class="rotate-hint">
@@ -609,7 +639,7 @@ onBeforeUnmount(() => {
 
             <!-- Il dealer dà le carte, dopo aver mescolato -->
             <button
-               v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen && !drawOpen"
+               v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen"
                type="button"
                class="btn btn-primary btn-lg wide-btn"
                :disabled="shuffling"
@@ -969,6 +999,72 @@ onBeforeUnmount(() => {
    font-size: 1.35rem;
    font-weight: 700;
    color: var(--c-accent);
+}
+
+/* ---------- Icona ⓘ con i dati non rilevanti (solo telefono) ---------- */
+
+.extra-group {
+   display: contents;
+}
+
+.info-btn {
+   display: none;
+   place-items: center;
+   width: 36px;
+   height: 36px;
+   padding: 0;
+   border-radius: 50%;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface-2);
+   color: var(--c-muted);
+   cursor: pointer;
+}
+
+.info-btn:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.info-card .btn {
+   width: 100%;
+}
+
+.info-list {
+   display: grid;
+   grid-template-columns: auto 1fr;
+   gap: 8px 16px;
+   margin: 12px 0 18px;
+}
+
+.info-list dt {
+   color: var(--c-muted);
+}
+
+.info-list dd {
+   margin: 0;
+   font-weight: 700;
+   justify-self: end;
+   text-align: right;
+}
+
+@media (max-width: 599px), (max-height: 540px) {
+   .extra,
+   .lowest {
+      display: none;
+   }
+
+   .info-btn {
+      display: inline-grid;
+   }
+
+   .info-card {
+      padding: 16px;
+   }
+
+   .info-list {
+      gap: 4px 16px;
+      margin: 8px 0 12px;
+   }
 }
 
 /* ---------- Tocca a te ---------- */

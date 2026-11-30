@@ -3,21 +3,21 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { sound } from '@/lib/sound.js';
 import PlayingCard from './PlayingCard.vue';
 
-// L'estrazione del dealer, all'inizio della partita: ognuno ha pescato una carta (la scelta l'ha fatta il server,
-// qui si vede soltanto) e chi ha la più alta dà le carte. Le carte si girano una a una, poi si evidenzia il dealer.
+// L'estrazione del dealer: ognuno ha pescato una carta (la scelta l'ha fatta il server, qui si vede soltanto) e chi ha
+// la più alta dà le carte. Le carte si girano una a una, poi si evidenzia il dealer.
 const props = defineProps({
-   view: { type: Object, required: true }, // view.draw = { cards: [carta di ogni posto], dealer }
+   draw: { type: Object, required: true }, // { cards: [carta di ogni posto], dealer }
    players: { type: Array, required: true }, // [{ seat, name }]
+   mySeat: { type: Number, default: -1 }, // il tuo posto (-1 se guardi soltanto)
 });
 const emit = defineEmits(['close']);
 
 const FLIP_MS = 650; // una carta ogni tanto, perché si segua
 const AUTO_CLOSE_MS = 3200; // dopo aver visto il dealer, si va avanti da soli
 
-const draw = computed(() => props.view.draw);
-const n = computed(() => draw.value.cards.length);
+const n = computed(() => props.draw.cards.length);
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
-const iAmDealer = computed(() => draw.value.dealer === props.view.seat);
+const iAmDealer = computed(() => props.draw.dealer === props.mySeat);
 
 const revealed = ref(0); // quante carte sono già girate
 const done = computed(() => revealed.value >= n.value);
@@ -78,7 +78,7 @@ onBeforeUnmount(() => {
                      <span class="face back"><PlayingCard /></span>
                      <span class="face front"><PlayingCard :card="card" :glow="done && seat === draw.dealer" /></span>
                   </span>
-                  <span class="name">{{ nameOf(seat) }}<span v-if="seat === view.seat" class="tag">tu</span></span>
+                  <span class="name">{{ nameOf(seat) }}<span v-if="seat === mySeat" class="tag">tu</span></span>
                   <span v-if="done && seat === draw.dealer" class="dealer-tag">Dealer</span>
                </li>
             </ul>
