@@ -24,8 +24,9 @@ const props = defineProps({
    timer: { type: Object, required: true }, // { seconds, paused, remainingMs } dal server
    timerAt: { type: Number, required: true }, // quando è arrivato `timer` (Date.now() locale)
    isHost: { type: Boolean, default: false },
+   spectators: { type: Array, default: () => [] }, // chi sta guardando: [{ id, name }]
 });
-const emit = defineEmits(['deal', 'bid', 'play', 'collect', 'pause', 'settings', 'cancel', 'kick']);
+const emit = defineEmits(['deal', 'bid', 'play', 'collect', 'pause', 'settings', 'cancel', 'kick', 'share-spectator']);
 
 // Tempi delle animazioni (ms)
 const COLLECT_READY_MS = 1200; // a presa completa, il tempo per capire chi ha preso prima del pulsante "Raccogli"
@@ -41,6 +42,7 @@ const playingPhase = computed(() => props.view.phase === 'playing');
 const dealingPhase = computed(() => props.view.phase === 'dealing');
 const collectingPhase = computed(() => props.view.phase === 'collecting');
 const finished = computed(() => props.view.phase === 'finished');
+const spectating = computed(() => props.view.spectator === true); // sto guardando senza giocare
 const paused = computed(() => props.timer.paused);
 const seats = computed(() => Array.from({ length: props.view.playerCount }, (_, i) => i));
 const bidOptions = computed(() => Array.from({ length: props.view.cards + 1 }, (_, i) => i));
@@ -108,9 +110,10 @@ watch(
 
 const kickOpen = ref(false);
 const kickable = computed(() => props.players.filter((p) => !p.host && !p.bot && p.seat !== props.view.seat));
-function doKick(seat) {
+// `target`: { seat } di un giocatore oppure { spectator: id } di chi guarda
+function doKick(target) {
    kickOpen.value = false;
-   emit('kick', seat);
+   emit('kick', target);
 }
 
 // ogni carta giocata si sente posare sul tavolo
@@ -453,6 +456,10 @@ onBeforeUnmount(() => {
                <span class="sep">·</span>
                <span class="muted">{{ stepText }}</span>
             </template>
+            <span v-if="spectating" class="watch-tag">Stai guardando</span>
+            <span v-else-if="spectators.length" class="muted" :title="spectators.map((s) => s.name).join(', ')"
+               >· {{ spectators.length }} a guardare</span
+            >
          </div>
 
          <div
@@ -482,6 +489,7 @@ onBeforeUnmount(() => {
             <button v-if="isHost && !finished && !paused" type="button" class="link" @click="emit('pause', true)">
                Pausa
             </button>
+            <button v-if="isHost" type="button" class="link" @click="emit('share-spectator')">Link per guardare</button>
             <button v-if="isHost && !finished" type="button" class="link" @click="kickOpen = true">Espelli</button>
             <button v-if="isHost && !finished" type="button" class="link danger" @click="askCancel">
                Annulla partita
@@ -546,7 +554,13 @@ onBeforeUnmount(() => {
             @new-game="emit('cancel')"
          />
          <DealerDraw v-if="drawOpen && view.draw" :view="view" :players="players" @close="drawOpen = false" />
-         <KickDialog v-if="kickOpen" :players="kickable" @close="kickOpen = false" @kick="doKick" />
+         <KickDialog
+            v-if="kickOpen"
+            :players="kickable"
+            :spectators="spectators"
+            @close="kickOpen = false"
+            @kick="doKick"
+         />
 
          <!-- La carta più bassa del mazzo, che cambia con il numero di giocatori -->
          <p class="lowest" :title="`Con ${view.playerCount} giocatori il mazzo parte dal ${lowestCard}`">
@@ -577,9 +591,15 @@ onBeforeUnmount(() => {
          </button>
 
          <div class="action">
+            <!-- Chi guarda non ha azioni -->
+            <div v-if="spectating" class="mine-box watching">
+               <span class="mine-label">Stai guardando</span>
+               <span class="muted">Non vedi le carte di nessuno</span>
+            </div>
+
             <!-- Presa completa: chi ha vinto la raccoglie -->
             <button
-               v-if="collectingPhase && myTurn && collectReady && !paused"
+               v-else-if="collectingPhase && myTurn && collectReady && !paused"
                type="button"
                class="btn btn-primary btn-lg wide-btn"
                @click="emit('collect')"
@@ -1130,6 +1150,21 @@ onBeforeUnmount(() => {
    display: grid;
    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
    gap: 8px;
+}
+
+.watch-tag {
+   padding: 2px 10px;
+   border-radius: 999px;
+   background: var(--c-surface-2);
+   color: var(--c-text);
+   font-size: 0.75rem;
+   font-weight: 700;
+}
+
+.mine-box.watching {
+   flex-direction: column;
+   gap: 4px;
+   text-align: center;
 }
 
 .bid.on,

@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onBeforeUnmount } from 'vue';
+import { useRoute } from 'vue-router';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
 import { S, C, ERRORS, cleanName } from '@shared/protocol.js';
 import Game from '@/components/Game.vue';
@@ -10,10 +11,16 @@ import { getSavedName, saveName, isProfile, logout } from '@/lib/identity.js';
 
 const props = defineProps({ code: { type: String, required: true } });
 
+// Il link "per guardare" ha ?guarda=1: si entra senza giocare
+const route = useRoute();
+const wantsSpectate = ref(route.query.guarda !== undefined);
+
 const nameInput = ref(getSavedName());
 const joined = ref(false);
 const status = ref('idle'); // idle | connecting | open | closed
 const mySeat = ref(null);
+const spectator = ref(false); // sto solo guardando (nessun posto, nessuna carta)
+const spectators = ref([]); // chi sta guardando: [{ id, name }]
 const players = ref([]);
 const game = ref(null); // la partita vista dal mio posto, quando è iniziata
 const timer = ref({ seconds: 0, paused: false, remainingMs: null }); // timer per mossa e pausa, dal server
@@ -22,6 +29,8 @@ const turnSeconds = ref(0); // impostazione scelta dall'host (vale anche in sala
 const error = ref(null);
 const notice = ref(null); // avviso in sala d'attesa, es. "Anna ha annullato la partita"
 const copied = ref(false);
+const toast = ref(''); // breve conferma, es. "Link copiato"
+let toastTimer = null;
 const kicked = ref(false); // l'host ti ha espulso da questa stanza
 const confirmKick = ref(null); // posto del giocatore che l'host sta per espellere (sala d'attesa)
 const profileName = isProfile() ? getSavedName() : '';
@@ -37,9 +46,11 @@ const isHost = computed(() => mySeat.value === 0);
 function handleMessage(msg) {
    if (msg.type === S.WELCOME) {
       mySeat.value = msg.seat;
+      spectator.value = !!msg.spectator;
       error.value = null;
    } else if (msg.type === S.LOBBY) {
       players.value = msg.players;
+      spectators.value = msg.spectators ?? [];
       turnSeconds.value = msg.turnSeconds ?? 0;
       // si è tornati in sala d'attesa (partita annullata, anche mentre eri scollegato): via il tavolo
       if (msg.phase === 'lobby') game.value = null;
@@ -69,27 +80,57 @@ const setPause = (paused) => send({ type: C.PAUSE, paused });
 const deal = () => send({ type: C.DEAL });
 const collect = () => send({ type: C.COLLECT });
 const cancelGame = () => send({ type: C.CANCEL });
-const kickPlayer = (seat) => {
+// `target`: il posto di un giocatore, oppure { seat } o { spectator: id }
+const kickPlayer = (target) => {
    confirmKick.value = null;
-   send({ type: C.KICK, seat });
+   send({ type: C.KICK, ...(typeof target === 'number' ? { seat: target } : target) });
 };
 const bid = (value) => send({ type: C.BID, value });
 const playCard = (card) => send({ type: C.PLAY, card: { suit: card.suit, value: card.value } });
 
-function join(chosen) {
+// `opts.spectator`: entra a guardare (di base lo decide il link: ?guarda=1)
+function join(chosen, opts = {}) {
    const name = cleanName(chosen);
    if (!name) return;
    saveName(name);
    joined.value = true;
-   status.value = 'connecting';
+   connect(name, opts.spectator ?? wantsSpectate.value);
+}
 
-   socket = connectRoom(props.code, name, handleMessage);
+function connect(name, watching) {
+   status.value = 'connecting';
+   spectator.value = watching;
+   socket = connectRoom(props.code, name, handleMessage, { spectator: watching });
    socket.addEventListener('open', () => (status.value = 'open'));
    socket.addEventListener('close', (event) => {
       status.value = 'closed';
       // stanza piena o partita iniziata: inutile riprovare
       if (event.code === 4000) socket.close();
    });
+}
+
+// Chi guardava può mettersi a giocare, finché si è in sala d'attesa e c'è posto
+function becomePlayer() {
+   socket?.close();
+   game.value = null;
+   wantsSpectate.value = false;
+   connect(cleanName(getSavedName()), false);
+}
+
+// Il link per chi vuole solo guardare
+const spectatorUrl = computed(() => `${location.origin}/r/${props.code}?guarda=1`);
+function flash(message) {
+   toast.value = message;
+   clearTimeout(toastTimer);
+   toastTimer = setTimeout(() => (toast.value = ''), 2200);
+}
+async function copySpectatorLink() {
+   try {
+      await navigator.clipboard.writeText(spectatorUrl.value);
+      flash('Link per guardare copiato');
+   } catch {
+      flash(spectatorUrl.value); // se non si può copiare, almeno lo si legge
+   }
 }
 
 // Se il nome c'è già (stesso dispositivo), si entra subito
@@ -120,7 +161,10 @@ function leaveProfile() {
    location.reload();
 }
 
-onBeforeUnmount(() => socket?.close());
+onBeforeUnmount(() => {
+   socket?.close();
+   clearTimeout(toastTimer);
+});
 </script>
 
 <template>
@@ -135,13 +179,20 @@ onBeforeUnmount(() => socket?.close());
             <button type="button" class="link" @click="leaveProfile">Esci</button>
          </p>
          <!-- Solo chi ha creato la stanza invita gli amici -->
-         <button v-if="joined && isHost && !game" type="button" class="btn" @click="share">
-            {{ copied ? 'Link copiato!' : 'Invita amici' }}
-         </button>
+         <div v-if="joined && isHost && !game" class="invites">
+            <button type="button" class="btn" @click="share">{{ copied ? 'Link copiato!' : 'Invita amici' }}</button>
+            <button type="button" class="link small" @click="copySpectatorLink">Link per chi vuole guardare</button>
+         </div>
       </header>
 
       <!-- Come entri: ospite o con un profilo (solo la prima volta su questo dispositivo) -->
-      <JoinForm v-if="!joined" :initial-name="nameInput" @join="join" />
+      <JoinForm
+         v-if="!joined"
+         :initial-name="nameInput"
+         :spectate-only="wantsSpectate"
+         @join="join"
+         @play-instead="wantsSpectate = false"
+      />
 
       <!-- Espulso dall'host -->
       <section v-else-if="kicked" class="panel kicked" role="alert">
@@ -151,6 +202,7 @@ onBeforeUnmount(() => socket?.close());
       </section>
 
       <template v-else>
+         <p v-if="toast" class="alert toast ok" role="status">{{ toast }}</p>
          <p v-if="error" class="alert" :class="{ toast: game }" role="alert">{{ error }}</p>
          <p v-else-if="status !== 'open'" class="muted status" :class="{ toast: game }">
             {{ status === 'closed' ? 'Connessione persa, riprovo…' : 'Mi collego alla stanza…' }}
@@ -164,7 +216,9 @@ onBeforeUnmount(() => socket?.close());
             :timer="timer"
             :timer-at="timerAt"
             :is-host="isHost"
+            :spectators="spectators"
             @deal="deal"
+            @share-spectator="copySpectatorLink"
             @bid="bid"
             @play="playCard"
             @collect="collect"
@@ -206,6 +260,27 @@ onBeforeUnmount(() => socket?.close());
                </li>
             </ol>
 
+            <!-- Chi sta guardando -->
+            <div v-if="spectators.length" class="watchers">
+               <p class="muted watchers-title">A guardare ({{ spectators.length }})</p>
+               <ul>
+                  <li v-for="w in spectators" :key="w.id">
+                     <span>{{ w.name }}</span>
+                     <template v-if="isHost">
+                        <span v-if="confirmKick === 's' + w.id" class="kick-confirm">
+                           <button type="button" class="link danger" @click="kickPlayer({ spectator: w.id })">
+                              Sì, espelli
+                           </button>
+                           <button type="button" class="link" @click="confirmKick = null">No</button>
+                        </span>
+                        <button v-else type="button" class="link kick" @click="confirmKick = 's' + w.id">
+                           Espelli<span class="sr-only"> {{ w.name }}</span>
+                        </button>
+                     </template>
+                  </li>
+               </ul>
+            </div>
+
             <div class="timer-setting">
                <TimerSelect v-if="isHost" :model-value="turnSeconds" @update:model-value="setTurnSeconds" />
                <p v-else class="muted">
@@ -213,7 +288,14 @@ onBeforeUnmount(() => socket?.close());
                </p>
             </div>
 
-            <p class="hint muted">
+            <p v-if="spectator" class="hint muted">
+               Stai guardando: non vedrai le carte di nessuno. La partita inizia quando {{ players[0]?.name }} la avvia.
+            </p>
+            <button v-if="spectator && players.length < MAX_PLAYERS" type="button" class="link" @click="becomePlayer">
+               Voglio giocare
+            </button>
+
+            <p v-else-if="!spectator" class="hint muted">
                <template v-if="missing > 0">
                   Servono almeno {{ MIN_PLAYERS }} giocatori: ne mancano {{ missing }}.
                </template>
@@ -252,6 +334,53 @@ onBeforeUnmount(() => socket?.close());
    max-width: 1680px;
    padding: 4px 16px 8px;
    gap: 0;
+}
+
+.invites {
+   display: flex;
+   flex-direction: column;
+   align-items: flex-end;
+   gap: 2px;
+}
+
+.link.small {
+   font-size: 0.8rem;
+}
+
+.watchers {
+   margin-top: 14px;
+}
+
+.watchers-title {
+   margin: 0 0 4px;
+   font-size: 0.85rem;
+}
+
+.watchers ul {
+   list-style: none;
+   margin: 0;
+   padding: 0;
+}
+
+.watchers li {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   min-height: 40px;
+   padding: 0 14px;
+   border-radius: 12px;
+   background: var(--c-inset);
+   font-weight: 600;
+}
+
+.watchers li + li {
+   margin-top: 4px;
+}
+
+.alert.toast.ok {
+   background: var(--c-success-bg);
+   border-color: var(--c-success-line);
+   color: var(--c-success);
 }
 
 .kick {

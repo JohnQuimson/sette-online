@@ -1,13 +1,20 @@
 <script setup>
-import { ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
 
-// L'host sceglie chi espellere. A partita iniziata il posto non si libera: al suo posto gioca un bot.
+// L'host sceglie chi espellere: un giocatore o uno spettatore. A partita iniziata il posto di un giocatore non si
+// libera: al suo posto gioca un bot. Uno spettatore espulso non può più rientrare a guardare.
 const props = defineProps({
-   players: { type: Array, required: true }, // chi si può espellere: [{ seat, name, online }]
+   players: { type: Array, required: true }, // [{ seat, name, online }]
+   spectators: { type: Array, default: () => [] }, // [{ id, name }]
 });
 const emit = defineEmits(['close', 'kick']);
 
-const chosen = ref(null); // il giocatore per cui si chiede conferma
+const people = computed(() => [
+   ...props.players.map((p) => ({ kind: 'player', key: 'p' + p.seat, name: p.name, online: p.online, seat: p.seat })),
+   ...props.spectators.map((s) => ({ kind: 'spectator', key: 's' + s.id, name: s.name, online: true, id: s.id })),
+]);
+
+const chosen = ref(null); // la persona per cui si chiede conferma
 const dialogEl = ref(null);
 const keepBtn = ref(null);
 
@@ -17,10 +24,13 @@ async function choose(p) {
    keepBtn.value?.focus(); // di base si sceglie l'opzione che non fa danni
 }
 
+// cosa si manda al server: il posto del giocatore oppure l'id dello spettatore
+const payload = (p) => (p.kind === 'player' ? { seat: p.seat } : { spectator: p.id });
+
 const onKey = (e) => e.key === 'Escape' && (chosen.value ? (chosen.value = null) : emit('close'));
 onMounted(() => {
    window.addEventListener('keydown', onKey);
-   dialogEl.value?.querySelector('button')?.focus(); // il primo giocatore, oppure "Chiudi"
+   dialogEl.value?.querySelector('button')?.focus(); // la prima persona, oppure "Chiudi"
 });
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 </script>
@@ -31,13 +41,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
          <div ref="dialogEl" class="dialog" role="dialog" aria-modal="true" aria-labelledby="kick-title">
             <template v-if="!chosen">
                <h2 id="kick-title">Chi vuoi espellere?</h2>
-               <p v-if="!players.length" class="muted">Non c’è nessun altro giocatore da espellere.</p>
+               <p v-if="!people.length" class="muted">Non c’è nessun altro da espellere.</p>
                <ul v-else class="list">
-                  <li v-for="p in players" :key="p.seat">
+                  <li v-for="p in people" :key="p.key">
                      <button type="button" class="row" @click="choose(p)">
                         <span class="dot" :class="{ on: p.online }" aria-hidden="true"></span>
                         <span class="name">{{ p.name }}</span>
-                        <span class="muted state">{{ p.online ? 'online' : 'scollegato' }}</span>
+                        <span class="muted state">{{
+                           p.kind === 'spectator' ? 'guarda' : p.online ? 'online' : 'scollegato'
+                        }}</span>
                      </button>
                   </li>
                </ul>
@@ -48,12 +60,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
 
             <template v-else>
                <h2 id="kick-title">Espellere {{ chosen.name }}?</h2>
-               <p class="muted">
+               <p v-if="chosen.kind === 'player'" class="muted">
                   {{ chosen.name }} esce dalla stanza e non può più rientrare. Per non fermare la partita, al suo posto
                   giocherà un bot fino alla fine.
                </p>
+               <p v-else class="muted">
+                  {{ chosen.name }} smette di guardare e non può più rientrare in questa stanza.
+               </p>
                <div class="actions">
-                  <button type="button" class="btn btn-lg danger" @click="emit('kick', chosen.seat)">
+                  <button type="button" class="btn btn-lg danger" @click="emit('kick', payload(chosen))">
                      Espelli {{ chosen.name }}
                   </button>
                   <button ref="keepBtn" type="button" class="btn btn-lg" @click="chosen = null">Indietro</button>

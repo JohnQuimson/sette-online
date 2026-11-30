@@ -28,7 +28,8 @@ const n = computed(() => props.view.playerCount);
 // Posizione di ogni giocatore: io (k = 0) in basso, poi in senso antiorario (verso destra, in alto, a sinistra)
 const seats = computed(() =>
    Array.from({ length: n.value }, (_, seat) => {
-      const k = (seat - props.view.seat + n.value) % n.value;
+      // chi gioca sta in basso; chi guarda vede il tavolo dal posto 0
+      const k = (seat - (props.view.pov ?? props.view.seat) + n.value) % n.value;
       const angle = Math.PI / 2 - (k * 2 * Math.PI) / n.value;
       return { seat, c: Math.cos(angle), s: Math.sin(angle) };
    }),

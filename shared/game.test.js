@@ -561,3 +561,47 @@ describe('cambiare la dichiarazione', () => {
       expect(forbiddenBidFor(s, 0)).toBe(0);
    });
 });
+
+describe('vista dello spettatore', () => {
+   it('vede solo ciò che è pubblico: nessuna mano, nessuna azione', () => {
+      let s = everyoneBids(dealt(4, seeded(60)));
+      s = play(s, currentTurn(s), viewFor(s, currentTurn(s)).playable[0]).state;
+      const v = viewFor(s, -1);
+      expect(v.spectator).toBe(true);
+      expect(v.seat).toBe(-1);
+      expect(v.pov).toBe(0);
+      expect(v.hand).toEqual([]);
+      expect(v.playable).toEqual([]);
+      expect(v.forbiddenBid).toBeNull();
+      expect(v.canChangeBid).toBe(false);
+      // pubblico: dichiarazioni, presa sul tavolo, briscola, turno
+      expect(v.bids).toEqual(s.bids);
+      expect(v.trick).toHaveLength(1);
+      expect(v.trump).toEqual(s.trump);
+      expect(v.turn).toBe(currentTurn(s));
+   });
+
+   it('non rivela le mani di nessuno, nemmeno a mano distribuita', () => {
+      const s = everyoneBids(dealt(5, seeded(61)));
+      const json = JSON.stringify(viewFor(s, -1));
+      for (const hand of s.hands) {
+         for (const c of hand) expect(json).not.toContain(`"suit":"${c.suit}","value":"${c.value}"`);
+      }
+   });
+
+   it('i giocatori hanno posto e pov coincidenti, e non sono spettatori', () => {
+      const s = everyoneBids(dealt(4, seeded(62)));
+      const v = viewFor(s, 2);
+      expect(v.spectator).toBe(false);
+      expect(v.pov).toBe(2);
+      expect(v.seat).toBe(2);
+   });
+
+   it('durante la mescolata nemmeno lo spettatore vede carte o briscola', () => {
+      const s = startGame(4, { random: seeded(63) });
+      const v = viewFor(s, -1);
+      expect(v.trump).toBeNull();
+      expect(v.hand).toEqual([]);
+      expect(v.handSizes).toEqual([0, 0, 0, 0]);
+   });
+});

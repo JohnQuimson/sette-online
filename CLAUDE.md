@@ -112,6 +112,15 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    ricarica il tempo di chi deve dichiarare). In alto: "N prese" della mano e, in dichiarazione, "dichiarate X su N".
    Quando tocca a te compare un bordo arancione intorno alla pagina (`.turn-aura`); negli ultimi 5 s resta l'aura rossa e il
    ticchettio, ma **non** più il numero grande sul tavolo (il tempo si legge solo accanto al turno).
+   **Spettatori** (30/11): si entra a guardare senza giocare, in qualsiasi momento, dal link `/r/CODICE?guarda=1`
+   (l'host lo copia da "Link per chi vuole guardare" in sala d'attesa o "Link per guardare" in partita) oppure da "Entra solo a
+   guardare" nel modulo d'ingresso. Il client si collega con `role=spectator`; lo spettatore non ha un posto
+   (`WELCOME { seat: null, spectator: true }`), non conta nei 4–7 giocatori e vive solo nello stato della connessione
+   (nessun salvataggio, max `MAX_SPECTATORS` = 20). Riceve `viewFor(game, -1)`: solo ciò che è pubblico, mai le mani
+   (`view.spectator`, `view.seat = -1`, `view.pov = 0` per disporre il tavolo). Non può fare nessuna azione. Se il token
+   del dispositivo è già di un giocatore, rientra al suo posto anche con il link per guardare. L'host vede chi guarda
+   (`lobby.spectators`, senza token), può espellerlo (`C.KICK { spectator: id }`, token in `banned`) e in sala d'attesa chi
+   guardava può passare a giocare ("Voglio giocare").
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

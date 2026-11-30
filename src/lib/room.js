@@ -3,12 +3,13 @@ import PartySocket from 'partysocket';
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '@shared/protocol.js';
 import { getToken } from './identity.js';
 
-export function connectRoom(code, name, onMessage) {
+// `spectator`: si entra a guardare senza giocare (se il dispositivo è già un giocatore della stanza, rientra al suo posto)
+export function connectRoom(code, name, onMessage, { spectator = false } = {}) {
    const socket = new PartySocket({
       host: location.host, // in sviluppo Vite inoltra /parties a wrangler (vite.config.js)
       party: 'room',
       room: code,
-      query: { token: getToken(), name },
+      query: { token: getToken(), name, ...(spectator ? { role: 'spectator' } : {}) },
    });
 
    socket.addEventListener('message', (event) => {

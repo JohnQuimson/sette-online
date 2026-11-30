@@ -7,8 +7,11 @@ import { setIdentity } from '@/lib/identity.js';
 
 // Come entri in stanza: da ospite (solo il nome) oppure con un profilo (nome + PIN), che ti fa ritrovare lo
 // stesso giocatore da qualsiasi dispositivo.
-const props = defineProps({ initialName: { type: String, default: '' } });
-const emit = defineEmits(['join']);
+const props = defineProps({
+   initialName: { type: String, default: '' },
+   spectateOnly: { type: Boolean, default: false }, // il link era per guardare: basta il nome
+});
+const emit = defineEmits(['join', 'play-instead']);
 
 const MODES = [
    { id: 'guest', label: 'Ospite' },
@@ -24,8 +27,10 @@ const busy = ref(false);
 const error = ref('');
 
 const needsPin = computed(() => mode.value !== 'guest');
-const submitLabel = computed(
-   () => ({ guest: 'Entra come ospite', login: 'Accedi ed entra', create: 'Crea profilo ed entra' })[mode.value],
+const submitLabel = computed(() =>
+   props.spectateOnly
+      ? 'Guarda la partita'
+      : { guest: 'Entra come ospite', login: 'Accedi ed entra', create: 'Crea profilo ed entra' }[mode.value],
 );
 
 const problem = computed(() => {
@@ -43,6 +48,16 @@ function choose(id) {
    pin2.value = '';
 }
 
+// Entra a guardare senza giocare: basta il nome
+function watchOnly() {
+   const clean = cleanName(name.value);
+   if (!clean) {
+      error.value = 'Scrivi il tuo nome.';
+      return;
+   }
+   emit('join', clean, { spectator: true });
+}
+
 async function submit() {
    if (busy.value) return;
    const clean = cleanName(name.value);
@@ -51,7 +66,7 @@ async function submit() {
       return;
    }
    if (mode.value === 'guest') {
-      emit('join', clean);
+      emit('join', clean, { spectator: props.spectateOnly });
       return;
    }
    busy.value = true;
@@ -60,7 +75,7 @@ async function submit() {
       const profile =
          mode.value === 'create' ? await registerProfile(clean, pin.value) : await loginProfile(clean, pin.value);
       setIdentity({ token: profile.token, name: profile.name });
-      emit('join', profile.name);
+      emit('join', profile.name, {});
    } catch (e) {
       error.value = e.message;
       if (e.code === 'not_found') mode.value = 'login'; // resta dov'è: il messaggio suggerisce di crearlo
@@ -72,7 +87,7 @@ async function submit() {
 
 <template>
    <form class="panel join" novalidate @submit.prevent="submit">
-      <div class="tabs" role="tablist" aria-label="Come vuoi entrare">
+      <div v-if="!spectateOnly" class="tabs" role="tablist" aria-label="Come vuoi entrare">
          <button
             v-for="m in MODES"
             :id="'tab-' + m.id"
@@ -89,7 +104,10 @@ async function submit() {
       </div>
 
       <p class="intro muted">
-         <template v-if="mode === 'guest'">Basta il nome. Su questo dispositivo ritrovi il tuo posto.</template>
+         <template v-if="spectateOnly">
+            Stai per guardare la partita senza giocare: non vedrai le carte di nessuno.
+         </template>
+         <template v-else-if="mode === 'guest'">Basta il nome. Su questo dispositivo ritrovi il tuo posto.</template>
          <template v-else-if="mode === 'login'">
             Con il tuo profilo ritrovi lo stesso giocatore anche da un altro dispositivo.
          </template>
@@ -144,6 +162,10 @@ async function submit() {
       <button type="submit" class="btn btn-primary btn-lg" :disabled="busy">
          {{ busy ? 'Un attimo…' : submitLabel }}
       </button>
+
+      <!-- Alternativa a giocare: guardare soltanto -->
+      <button v-if="spectateOnly" type="button" class="link" @click="emit('play-instead')">Voglio giocare</button>
+      <button v-else-if="mode === 'guest'" type="button" class="link" @click="watchOnly">Entra solo a guardare</button>
    </form>
 </template>
 

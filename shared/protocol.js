@@ -1,13 +1,14 @@
 // Messaggi tra app e stanza (JSON via WebSocket). Tenere questo file come unica fonte dei nomi.
 //
-// Connessione: /parties/room/<CODICE>?token=<segreto del dispositivo>&name=<nome>
+// Connessione: /parties/room/<CODICE>?token=<segreto del dispositivo>&name=<nome>[&role=spectator]
+//   - con role=spectator si entra a guardare senza giocare (in qualsiasi momento): si vede solo ciò che è pubblico;
 //   - il token identifica il giocatore: riaprendo il link con lo stesso token si torna al proprio posto;
 //   - non viene mai inviato agli altri giocatori.
 
 /** Messaggi dal server all'app */
 export const S = {
-   WELCOME: 'welcome', // { seat } — il tuo posto al tavolo
-   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot }], phase, turnSeconds }
+   WELCOME: 'welcome', // { seat, spectator } — il tuo posto al tavolo (seat null se stai solo guardando)
+   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot }], spectators: [{ id, name }], phase, turnSeconds }
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    ERROR: 'error', // { code, message }
@@ -23,7 +24,7 @@ export const C = {
    SETTINGS: 'settings', // { turnSeconds } — solo l'host: secondi per mossa (0 = nessun limite)
    PAUSE: 'pause', // { paused: boolean } — solo l'host, a partita iniziata
    CANCEL: 'cancel', // {} — solo l'host: chiude la partita (in corso o finita) e torna alla sala d'attesa
-   KICK: 'kick', // { seat } — solo l'host: espelle un giocatore (in sala d'attesa libera il posto; a partita
+   KICK: 'kick', // { seat } o { spectator: id } — solo l'host: espelle un giocatore o uno spettatore (in sala d'attesa libera il posto; a partita
    //                          iniziata al suo posto gioca un bot)
 };
 
@@ -48,6 +49,9 @@ export const isValidRoomCode = (code) =>
    [...code].every((ch) => ROOM_CODE_ALPHABET.includes(ch));
 
 export const MAX_NAME_LENGTH = 20;
+
+/** Quanti spettatori al massimo in una stanza. */
+export const MAX_SPECTATORS = 20;
 
 export function cleanName(name) {
    return String(name ?? '')

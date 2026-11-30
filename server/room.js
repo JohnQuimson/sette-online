@@ -3,7 +3,7 @@
 // e a ciascuno si manda solo la sua vista (mai le carte degli altri, mai i token).
 import { Server } from 'partyserver';
 import { MIN_PLAYERS, MAX_PLAYERS } from '../shared/cards.js';
-import { S, C, ERRORS, TURN_SECONDS_OPTIONS, cleanName, isValidRoomCode } from '../shared/protocol.js';
+import { S, C, ERRORS, TURN_SECONDS_OPTIONS, MAX_SPECTATORS, cleanName, isValidRoomCode } from '../shared/protocol.js';
 import { startGame, applyAction, viewFor, currentTurn, autoAction, ACTIONS } from '../shared/game.js';
 
 const STATE_KEY = 'state';
@@ -58,6 +58,18 @@ export class Room extends Server {
 
       let player = this.state.players.find((p) => p.token === token);
 
+      // Si entra a guardare (senza giocare) in qualsiasi momento. Chi è già un giocatore, invece, rientra al suo posto.
+      if (!player && url.searchParams.get('role') === 'spectator') {
+         if (this.spectatorList().length >= MAX_SPECTATORS && !this.spectatorList().some((s) => s.token === token)) {
+            return this.reject(conn, ERRORS.ROOM_FULL, `Ci sono già ${MAX_SPECTATORS} spettatori.`);
+         }
+         conn.setState({ token, spectator: true, name });
+         this.send(conn, { type: S.WELCOME, seat: null, spectator: true });
+         this.broadcastLobby();
+         this.sendGame(conn);
+         return;
+      }
+
       if (!player) {
          if (this.state.phase !== 'lobby') {
             return this.reject(conn, ERRORS.GAME_STARTED, 'La partita è già iniziata.');
@@ -73,7 +85,7 @@ export class Room extends Server {
 
       await this.save();
       conn.setState({ token });
-      this.send(conn, { type: S.WELCOME, seat: player.seat });
+      this.send(conn, { type: S.WELCOME, seat: player.seat, spectator: false });
       this.broadcastLobby();
       this.sendGame(conn); // chi rientra a metà partita ritrova subito il tavolo
    }
@@ -158,6 +170,7 @@ export class Room extends Server {
     */
    async kick(conn, player, msg) {
       if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può espellere.');
+      if (typeof msg.spectator === 'string') return this.kickSpectator(conn, msg.spectator);
       const target = Number.isInteger(msg.seat) ? this.state.players.find((p) => p.seat === msg.seat) : null;
       if (!target) return this.deny(conn, ERRORS.BAD_REQUEST, 'Giocatore non trovato.');
       if (target.seat === 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Non puoi espellere te stesso.');
@@ -282,6 +295,31 @@ export class Room extends Server {
       await this.ctx.storage.setAlarm(s.deadline);
    }
 
+   /** L'host espelle uno spettatore: non può più rientrare a guardare. */
+   async kickSpectator(conn, id) {
+      const target = [...this.getConnections()].find((c) => c.id === id && c.state?.spectator);
+      if (!target) return this.deny(conn, ERRORS.BAD_REQUEST, 'Spettatore non trovato.');
+      const token = target.state.token;
+      if (!this.state.banned.includes(token)) this.state.banned.push(token);
+      for (const c of this.getConnections()) {
+         if (c.state?.token !== token) continue;
+         this.send(c, { type: S.ERROR, code: ERRORS.KICKED, message: 'Sei stato rimosso dalla stanza.' });
+         c.close(4000, ERRORS.KICKED);
+      }
+      await this.save();
+      this.broadcastLobby();
+   }
+
+   /** Chi sta guardando (una voce per dispositivo, anche con più schede aperte). */
+   spectatorList(excludeId) {
+      const seen = new Map();
+      for (const c of this.getConnections()) {
+         if (!c.state?.spectator || c.id === excludeId || seen.has(c.state.token)) continue;
+         seen.set(c.state.token, { id: c.id, token: c.state.token, name: c.state.name });
+      }
+      return [...seen.values()];
+   }
+
    /** Il turno in corso è di un giocatore espulso? */
    isBotTurn() {
       const s = this.state;
@@ -343,9 +381,12 @@ export class Room extends Server {
 
    /** La partita vista dal posto di chi è connesso su `conn`. */
    sendGame(conn) {
+      if (!this.state.game) return;
       const player = this.state.players.find((p) => p.token === conn.state?.token);
-      if (!this.state.game || !player) return;
-      this.send(conn, { type: S.GAME, view: viewFor(this.state.game, player.seat), timer: this.timerInfo() });
+      // chi guarda riceve la vista senza posto: solo ciò che è pubblico
+      const seat = player ? player.seat : conn.state?.spectator ? -1 : null;
+      if (seat === null) return;
+      this.send(conn, { type: S.GAME, view: viewFor(this.state.game, seat), timer: this.timerInfo() });
    }
 
    /** Stato del timer per l'app: i millisecondi restanti (non un orario), così gli orologi non devono coincidere. */
@@ -375,6 +416,7 @@ export class Room extends Server {
             type: S.LOBBY,
             phase: this.state.phase,
             turnSeconds: this.state.turnSeconds,
+            spectators: this.spectatorList(excludeId).map(({ id, name }) => ({ id, name })),
             players: this.state.players.map((p) => ({
                seat: p.seat,
                name: p.name,

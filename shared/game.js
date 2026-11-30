@@ -254,7 +254,8 @@ export function autoAction(state, seat) {
 // ---------- Cosa vede ciascun giocatore ----------
 
 /**
- * Vista per il posto `seat`: tutto ciò che è pubblico al tavolo più le sue carte.
+ * Vista per il posto `seat`: tutto ciò che è pubblico al tavolo più le sue carte. Con `seat = -1` è la vista di chi
+ * guarda senza giocare: solo ciò che è pubblico.
  * Mai le mani degli altri e mai il resto del mazzo.
  */
 export function viewFor(state, seat) {
@@ -280,7 +281,9 @@ export function viewFor(state, seat) {
       canChangeBid: changeableBidder(state) === seat,
       deckCount: dealing ? (state.deckCount ?? 0) + state.playerCount * state.cards + 1 : (state.deckCount ?? 0),
       turn,
-      seat,
+      seat, // il tuo posto; -1 se stai solo guardando (vedi viewFor(state, -1))
+      spectator: seat < 0, // stai guardando senza giocare: nessuna mano, nessuna azione
+      pov: seat < 0 ? 0 : seat, // il posto che sta in basso al tavolo (chi guarda vede dal posto 0)
       hand,
       playable: state.phase === 'playing' && myTurn ? playableCards(hand, leadSuit) : [],
       forbiddenBid: forbiddenBidFor(state, seat),
