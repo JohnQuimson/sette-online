@@ -42,7 +42,6 @@ watch(
 );
 
 const ordered = computed(() => order.value.map((id) => byId.value[id]).filter(Boolean));
-const sortAgain = () => (order.value = sortIds(order.value));
 
 // ---------- tocco e trascinamento ----------
 
@@ -128,7 +127,6 @@ function key(event, card) {
             <PlayingCard :card="c" :dim="enabled && !isPlayable(c)" />
          </div>
       </div>
-      <button v-if="ordered.length > 1" type="button" class="link sort" @click="sortAgain">Ordina</button>
    </div>
 </template>
 
@@ -138,15 +136,16 @@ function key(event, card) {
    display: flex;
    flex-direction: column;
    align-items: center;
-   gap: 4px;
 }
 
 .hand {
-   /* le carte si restringono per stare in una sola riga (7 carte su 375px) */
-   --cw: min(76px, calc((100cqw - 6px * (var(--n) - 1)) / var(--n)));
+   /* carte grandi su PC e tablet; si restringono per stare in una riga (7 carte su 375px) e non rubare
+      troppa altezza al tavolo sugli schermi bassi */
+   --gap: clamp(6px, 1.2cqw, 12px);
+   --cw: min(104px, 15dvh, calc((100cqw - var(--gap) * (var(--n) - 1)) / var(--n)));
    display: flex;
    justify-content: center;
-   gap: 6px;
+   gap: var(--gap);
    padding-top: 14px; /* spazio per il sollevamento della carta */
 }
 
@@ -177,9 +176,5 @@ function key(event, card) {
    transition: none;
    cursor: grabbing;
    filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45));
-}
-
-.sort {
-   font-size: 0.85rem;
 }
 </style>

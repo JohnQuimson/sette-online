@@ -69,6 +69,19 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    `collect`; a timer scaduto raccoglie il server). Le prese e i punti si assegnano al `collect`, non prima. Le
    dichiarazioni compaiono in grande accanto al nome di chi le ha fatte e spariscono ~1,6 s dopo l'ultima.
    Per provare da soli con più schede: apri il sito con `?g=1`, `?g=2`, … (token e nome separati per scheda).
+   **Layout per PC e tablet** (30/11): la partita occupa tutto lo schermo senza scorrere. Barra in alto (codice
+   stanza, mano, turno, tempo, Suono/Pausa), tavolo al centro che si adatta a larghezza e altezza, colonna a destra
+   con il pulsante "Tabellone" (si apre a tutto schermo, tutte le 14 mani, Esc o ✕ per chiudere) e l'azione del
+   momento (dichiarazione, distribuisci, raccogli, oppure "Le tue prese"), mano in basso con carte grandi.
+   In verticale o sotto i 900px la colonna diventa una striscia sotto il tavolo. A ogni tuo turno (dichiarazione o
+   carta) compare "Tocca a te" in grande con un campanello (`sound.yourTurn`). Niente pulsante "Ordina": la mano si
+   riordina solo trascinando. Tolto il tema chiaro.
+   **Telefono** (30/11): si gioca bene in **orizzontale**. Lì la barra in alto sparisce: turno, tempo e link vanno in
+   testa alla colonna destra (che va dall'alto in fondo), il tavolo prende tutta l'altezza e si allunga (container
+   query in `PokerTable.vue`: più è largo e basso lo spazio, più il tavolo è allungato e le carte giocate si spostano
+   verso i giocatori), la mano sta sotto il tavolo. In verticale resta usabile, con un suggerimento chiudibile
+   "Gira il telefono". Link "Schermo intero" dove il browser lo permette (Android, PC; non Safari su iPhone, dove
+   conviene aggiungere il sito alla schermata Home: c'è `apple-mobile-web-app-capable` in `index.html`).
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).
@@ -83,9 +96,10 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
 
 ## Preferenze di John
 
-- Usa l'app soprattutto da **iPad** (anche in orizzontale) e dal telefono: target tattili grandi,
-  e il layout deve funzionare da 375px a 1200px.
-- Stile "Sera": dark predefinito con accento arancione `#ff8a3d`, font Space Grotesk, tema chiaro opzionale
+- Si gioca soprattutto da **PC, tablet e iPad** (anche in orizzontale): il layout è ottimizzato per questi schermi,
+  con target tattili grandi. Almeno un amico gioca dal **telefono**, soprattutto in orizzontale: deve essere comodo
+  anche lì (provato a 667×320 e 844×340, cioè iPhone con le barre di Safari).
+- Stile "Sera": **solo scuro** (il tema chiaro è stato tolto), accento arancione `#ff8a3d`, font Space Grotesk
   (token in [src/theme.css](src/theme.css)).
 - Ama le interazioni immediate: un tocco su un numero salva e passa al prossimo, senza pulsanti Avanti/Indietro.
   Le azioni secondarie vanno come link di testo, non come pulsanti.

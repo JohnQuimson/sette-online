@@ -1,28 +1,17 @@
 <!doctype html>
-<html lang="it" data-theme="dark">
+<html lang="it" style="background: #0f1115">
    <head>
       <meta charset="UTF-8" />
       <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
       <meta name="theme-color" content="#0f1115" />
       <meta name="color-scheme" content="dark" />
+      <!-- Aggiunto alla schermata Home (iPhone/Android) si apre a tutto schermo, senza le barre del browser -->
+      <meta name="mobile-web-app-capable" content="yes" />
+      <meta name="apple-mobile-web-app-capable" content="yes" />
+      <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+      <meta name="apple-mobile-web-app-title" content="Sette" />
       <meta name="description" content="Sette online: gioca a Sette con i tuoi amici, ognuno da casa sua." />
       <title>Sette online</title>
-      <script>
-         // Applica il tema salvato prima del primo disegno (evita il lampo del tema sbagliato)
-         (function () {
-            var theme = 'dark';
-            try {
-               if (localStorage.getItem('sette-theme') === 'light') theme = 'light';
-            } catch (e) {}
-            var root = document.documentElement;
-            root.setAttribute('data-theme', theme);
-            root.style.background = theme === 'light' ? '#f2efea' : '#0f1115';
-            if (theme === 'light') {
-               document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f2efea');
-               document.querySelector('meta[name="color-scheme"]').setAttribute('content', 'light');
-            }
-         })();
-      </script>
    </head>
    <body>
       <div id="app"></div>

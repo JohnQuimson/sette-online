@@ -100,7 +100,7 @@ onBeforeUnmount(() => socket?.close());
 
 <template>
    <main class="room" :class="{ wide: game }">
-      <header class="page-head">
+      <header v-if="!game" class="page-head">
          <div>
             <p class="muted eyebrow">Stanza</p>
             <h1 class="code">{{ code }}</h1>
@@ -128,13 +128,14 @@ onBeforeUnmount(() => socket?.close());
       </form>
 
       <template v-else>
-         <p v-if="error" class="alert" role="alert">{{ error }}</p>
-         <p v-else-if="status !== 'open'" class="muted status">
+         <p v-if="error" class="alert" :class="{ toast: game }" role="alert">{{ error }}</p>
+         <p v-else-if="status !== 'open'" class="muted status" :class="{ toast: game }">
             {{ status === 'closed' ? 'Connessione persa, riprovo…' : 'Mi collego alla stanza…' }}
          </p>
 
          <Game
             v-if="game"
+            :code="code"
             :view="game"
             :players="players"
             :timer="timer"
@@ -206,19 +207,31 @@ onBeforeUnmount(() => socket?.close());
    gap: 16px;
 }
 
-/* Durante la partita serve più spazio per il tavolo: intestazione compatta */
+/* Durante la partita il gioco occupa tutto lo schermo, senza scorrere la pagina */
 .room.wide {
-   max-width: 1000px;
-   padding-top: 8px;
-   gap: 8px;
+   flex: none;
+   height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+   max-width: 1680px;
+   padding: 4px 16px 8px;
+   gap: 0;
 }
 
-.room.wide .eyebrow {
-   display: none;
+/* Durante la partita gli avvisi galleggiano in alto, senza spostare il tavolo */
+.toast {
+   position: fixed;
+   top: calc(64px + env(safe-area-inset-top));
+   left: 50%;
+   transform: translateX(-50%);
+   z-index: 1800;
+   max-width: calc(100% - 32px);
+   padding: 10px 16px;
+   border-radius: 14px;
+   background: var(--c-surface-2);
+   box-shadow: var(--c-shadow);
 }
 
-.room.wide .code {
-   font-size: 1.3rem;
+.alert.toast {
+   background: var(--c-danger-bg-soft);
 }
 
 .timer-setting {

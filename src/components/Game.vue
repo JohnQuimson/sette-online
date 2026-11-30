@@ -1,6 +1,6 @@
 <script setup>
-import { ref, computed, watch, onBeforeUnmount } from 'vue';
-import { SUIT_SYMBOLS } from '@shared/cards.js';
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
+import { SUIT_SYMBOLS, HANDS } from '@shared/cards.js';
 import { bidOrder } from '@shared/rules.js';
 import { sound } from '@/lib/sound.js';
 import PokerTable from './PokerTable.vue';
@@ -8,7 +8,13 @@ import Hand from './Hand.vue';
 import TimerSelect from './TimerSelect.vue';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
+// Tre disposizioni (vedi gli stili in fondo):
+// - PC e tablet: barra in alto, tavolo al centro, colonna a destra con tabellone e azioni, mano in basso.
+// - Telefono in orizzontale: niente barra, il tavolo prende tutta l'altezza; la colonna a destra va dall'alto
+//   in fondo e contiene anche turno, tempo e link; la mano sta sotto il tavolo.
+// - In verticale: tutto in colonna, con la striscia delle azioni tra tavolo e mano.
 const props = defineProps({
+   code: { type: String, required: true }, // codice della stanza
    view: { type: Object, required: true }, // vedi viewFor() in shared/game.js
    players: { type: Array, required: true }, // [{ seat, name, online }]
    timer: { type: Object, required: true }, // { seconds, paused, remainingMs } dal server
@@ -22,10 +28,12 @@ const COLLECT_READY_MS = 1200; // a presa completa, il tempo per capire chi ha p
 const COLLECT_MS = 700; // le carte raccolte volano verso chi le ha prese
 const BIDS_HOLD_MS = 1600; // i numeri dichiarati restano grandi ancora un attimo dopo l'ultima dichiarazione
 const SHUFFLE_MS = 2500; // il dealer mescola prima di poter dare le carte
+const YOUR_TURN_MS = 1500; // la scritta "Tocca a te" a tutto schermo
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
 
 const bidding = computed(() => props.view.phase === 'bidding');
+const playingPhase = computed(() => props.view.phase === 'playing');
 const dealingPhase = computed(() => props.view.phase === 'dealing');
 const collectingPhase = computed(() => props.view.phase === 'collecting');
 const finished = computed(() => props.view.phase === 'finished');
@@ -170,18 +178,48 @@ function toggleSound() {
    sound.setMuted(!soundOn.value);
 }
 
+// ---------- schermo intero e suggerimento di girare il telefono ----------
+
+// Il browser del telefono ruba spazio con le sue barre: dove si può (Android, PC) si gioca a schermo intero.
+// Su iPhone non si può da Safari: lì aiuta aggiungere il sito alla schermata Home.
+const canFullscreen = !!document.fullscreenEnabled;
+const isFullscreen = ref(!!document.fullscreenElement);
+const onFullscreenChange = () => (isFullscreen.value = !!document.fullscreenElement);
+document.addEventListener('fullscreenchange', onFullscreenChange);
+
+async function toggleFullscreen() {
+   try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else {
+         await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+         // a schermo intero si può anche bloccare l'orizzontale (Android); se non si può, pazienza
+         await screen.orientation?.lock?.('landscape').catch(() => {});
+      }
+   } catch {
+      // il browser ha detto di no: si resta come prima
+   }
+}
+
+const ROTATE_HINT_KEY = 'sette-rotate-hint';
+const rotateHintClosed = ref(false);
+try {
+   rotateHintClosed.value = localStorage.getItem(ROTATE_HINT_KEY) === 'off';
+} catch {
+   // archiviazione non disponibile: il suggerimento si vede finché non lo chiudi
+}
+function closeRotateHint() {
+   rotateHintClosed.value = true;
+   try {
+      localStorage.setItem(ROTATE_HINT_KEY, 'off');
+   } catch {
+      // vale solo per questa sessione
+   }
+}
+
 // ---------- tempo rimasto ----------
 
 const now = ref(Date.now());
 const tick = setInterval(() => (now.value = Date.now()), 250);
-onBeforeUnmount(() => {
-   clearInterval(tick);
-   clearTimeout(collectTimer);
-   clearTimeout(sweepTimer);
-   clearTimeout(bidsTimer);
-   clearTimeout(shuffleTimer);
-   clearTimeout(dealTimer);
-});
 
 const msLeft = computed(() => {
    const r = props.timer.remainingMs;
@@ -229,118 +267,242 @@ const clock = computed(() => {
    const s = secondsLeft.value;
    return s === null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 });
+
+// La tua situazione in questa mano, sempre visibile nella colonna laterale
+const myBid = computed(() => props.view.bids[props.view.seat]);
+const myTaken = computed(() => props.view.taken[props.view.seat]);
+
+// ---------- "Tocca a te": scritta grande a tutto schermo e campanello ----------
+
+// Una volta per ogni turno (dichiarazione o carta da giocare), nel momento in cui puoi davvero muovere:
+// dopo l'animazione della distribuzione o della presa. Riprendere dopo una pausa non la ripete.
+const yourTurnFlash = ref(false);
+let yourTurnTimer = null;
+let lastTurnKey = null;
+watch(
+   () => canAct.value && (bidding.value || playingPhase.value),
+   (on) => {
+      if (!on) return;
+      const v = props.view;
+      const key = `${v.handIndex}-${v.phase}-${v.trickNo}-${v.trick.length}`;
+      if (key === lastTurnKey) return;
+      lastTurnKey = key;
+      sound.yourTurn();
+      clearTimeout(yourTurnTimer);
+      yourTurnFlash.value = true;
+      yourTurnTimer = setTimeout(() => (yourTurnFlash.value = false), YOUR_TURN_MS);
+   },
+   { immediate: true },
+);
+
+// ---------- tabellone a tutto schermo ----------
+
+const boardOpen = ref(false);
+const closeBtn = ref(null);
+let boardOpener = null;
+
+async function openBoard(event) {
+   boardOpener = event?.currentTarget ?? null;
+   boardOpen.value = true;
+   await nextTick();
+   closeBtn.value?.focus();
+}
+
+function closeBoard() {
+   boardOpen.value = false;
+   boardOpener?.focus?.();
+}
+
+function onKey(event) {
+   if (event.key === 'Escape' && boardOpen.value) closeBoard();
+}
+window.addEventListener('keydown', onKey);
+
+// Una riga per ognuna delle 14 mani: le giocate con i punti, quella in corso con le dichiarazioni, le altre vuote
+const boardRows = computed(() =>
+   HANDS.map((cards, index) => {
+      const played = props.view.history.find((h) => h.handIndex === index) ?? null;
+      const current = !played && !finished.value && index === props.view.handIndex;
+      return { index, cards, played, current };
+   }),
+);
+const bestTotal = computed(() => Math.max(...props.view.totals));
+
+onBeforeUnmount(() => {
+   clearInterval(tick);
+   clearTimeout(collectTimer);
+   clearTimeout(sweepTimer);
+   clearTimeout(bidsTimer);
+   clearTimeout(shuffleTimer);
+   clearTimeout(dealTimer);
+   clearTimeout(yourTurnTimer);
+   window.removeEventListener('keydown', onKey);
+   document.removeEventListener('fullscreenchange', onFullscreenChange);
+});
 </script>
 
 <template>
    <div class="game">
-      <!-- Sempre visibile: mano, carte a testa, di chi è il turno -->
+      <!-- Sempre visibile: stanza, mano, di chi è il turno, tempo -->
       <header class="bar">
-         <div class="line1">
+         <div class="info">
+            <span class="room-code" title="Codice della stanza">{{ code }}</span>
             <span class="hand-no">Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }}/{{ view.handsTotal }}</span>
-            <span v-if="!finished" class="sep">·</span>
-            <span v-if="!finished">{{ view.cards }} {{ view.cards === 1 ? 'carta' : 'carte' }} a testa</span>
-            <span v-if="stepText" class="sep">·</span>
-            <span v-if="stepText" class="muted">{{ stepText }}</span>
+            <template v-if="!finished">
+               <span class="sep">·</span>
+               <span>{{ view.cards }} {{ view.cards === 1 ? 'carta' : 'carte' }}</span>
+            </template>
+            <template v-if="stepText">
+               <span class="sep">·</span>
+               <span class="muted">{{ stepText }}</span>
+            </template>
          </div>
-         <div class="line2" :class="{ mine: myTurn && !finished && !paused && !took, took: !!took }" aria-live="polite">
+
+         <div
+            class="turn-line"
+            :class="{ mine: myTurn && !finished && !paused && !took, took: !!took }"
+            aria-live="polite"
+         >
             <span v-if="took" class="turn"
                >★ {{ took.name }} ha preso con
                <span class="tcard" :class="{ red: took.red }">{{ took.text }}</span></span
             >
             <span v-else class="turn">{{ turnText }}</span>
-            <span class="side">
-               <button type="button" class="link soundlink" @click="toggleSound">
-                  {{ soundOn ? 'Suono' : 'Muto' }}
-               </button>
-               <span v-if="clock && !paused && !finished" class="clock" :class="{ low: secondsLeft <= 5 }">{{
-                  clock
-               }}</span>
-               <button
-                  v-if="isHost && !finished && !paused"
-                  type="button"
-                  class="link pause"
-                  @click="emit('pause', true)"
-               >
-                  Pausa
-               </button>
-            </span>
+         </div>
+
+         <div class="tools">
+            <span v-if="clock && !paused && !finished" class="clock" :class="{ low: secondsLeft <= 5 }">{{
+               clock
+            }}</span>
+            <button type="button" class="link" @click="toggleSound">{{ soundOn ? 'Suono' : 'Muto' }}</button>
+            <button v-if="canFullscreen" type="button" class="link" @click="toggleFullscreen">
+               {{ isFullscreen ? 'Esci da schermo intero' : 'Schermo intero' }}
+            </button>
+            <button v-if="isHost && !finished && !paused" type="button" class="link" @click="emit('pause', true)">
+               Pausa
+            </button>
          </div>
       </header>
 
-      <!-- Fine partita -->
-      <section v-if="finished" class="panel final" aria-labelledby="final-title">
-         <h2 id="final-title">
-            <template v-if="winners.length > 1"
-               >Vittoria condivisa: {{ winners.map((w) => nameOf(w.seat)).join(', ') }}</template
-            >
-            <template v-else>Ha vinto {{ nameOf(winners[0].seat) }}</template>
-         </h2>
-         <ol class="ranking">
-            <li v-for="r in view.ranking" :key="r.seat" :class="{ me: r.seat === view.seat }">
-               <span class="place">{{ r.place }}°</span>
-               <span class="who">{{ nameOf(r.seat) }}</span>
-               <span class="pts">{{ r.points }}</span>
-            </li>
-         </ol>
-      </section>
-
       <!-- Tavolo -->
-      <PokerTable
-         :view="view"
-         :players="players"
-         :shown="shown"
-         :collecting="sweeping"
-         :shuffling="shuffling"
-         :show-bids="showBids"
-         :deal-anim="dealAnim"
-         :reveal-delay-ms="revealDelay"
-         :time-fraction="paused ? null : timeFraction"
-      >
-         <div v-if="paused" class="paused" role="status">
-            <p class="paused-title">Partita in pausa</p>
-            <template v-if="isHost">
-               <TimerSelect
-                  id="pause-timer"
-                  :model-value="timer.seconds"
-                  @update:model-value="emit('settings', $event)"
+      <div class="table-area">
+         <PokerTable
+            :view="view"
+            :players="players"
+            :shown="shown"
+            :collecting="sweeping"
+            :shuffling="shuffling"
+            :show-bids="showBids"
+            :deal-anim="dealAnim"
+            :reveal-delay-ms="revealDelay"
+            :time-fraction="paused ? null : timeFraction"
+         >
+            <div v-if="paused" class="overlay" role="status">
+               <p class="overlay-title">Partita in pausa</p>
+               <template v-if="isHost">
+                  <TimerSelect
+                     id="pause-timer"
+                     :model-value="timer.seconds"
+                     @update:model-value="emit('settings', $event)"
+                  />
+                  <button type="button" class="btn btn-primary btn-lg" @click="emit('pause', false)">Riprendi</button>
+               </template>
+               <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} riprenda.</p>
+            </div>
+
+            <!-- Fine partita: classifica sopra il tavolo -->
+            <section v-else-if="finished" class="overlay final" aria-labelledby="final-title">
+               <h2 id="final-title" class="overlay-title">
+                  <template v-if="winners.length > 1"
+                     >Vittoria condivisa: {{ winners.map((w) => nameOf(w.seat)).join(', ') }}</template
+                  >
+                  <template v-else>Ha vinto {{ nameOf(winners[0].seat) }}</template>
+               </h2>
+               <ol class="ranking">
+                  <li v-for="r in view.ranking" :key="r.seat" :class="{ me: r.seat === view.seat }">
+                     <span class="place">{{ r.place }}°</span>
+                     <span class="who">{{ nameOf(r.seat) }}</span>
+                     <span class="pts">{{ r.points }}</span>
+                  </li>
+               </ol>
+            </section>
+         </PokerTable>
+
+         <!-- Telefono in verticale: si gioca meglio girandolo -->
+         <p v-if="!rotateHintClosed" class="rotate-hint">
+            <span>↻ Gira il telefono: in orizzontale si gioca meglio</span>
+            <button type="button" class="link" aria-label="Chiudi il suggerimento" @click="closeRotateHint">✕</button>
+         </p>
+      </div>
+
+      <!-- Colonna laterale: tabellone e la tua azione -->
+      <aside class="dock" aria-label="Azioni">
+         <button type="button" class="board-btn" aria-haspopup="dialog" @click="openBoard">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+               <path
+                  d="M4 5h16M4 12h16M4 19h16M9.5 5v14M15 5v14"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
                />
-               <button type="button" class="btn btn-primary btn-lg" @click="emit('pause', false)">Riprendi</button>
-            </template>
-            <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} riprenda.</p>
-         </div>
-      </PokerTable>
-
-      <!-- Presa completa: chi ha vinto la raccoglie -->
-      <section v-if="collectingPhase && myTurn && collectReady && !paused" class="panel deal" aria-label="Raccolta">
-         <button type="button" class="btn btn-primary btn-lg" @click="emit('collect')">Raccogli carte</button>
-      </section>
-
-      <!-- Il dealer dà le carte, dopo aver mescolato -->
-      <section v-if="dealingPhase && myTurn && !shown && !paused" class="panel deal" aria-label="Distribuzione">
-         <button type="button" class="btn btn-primary btn-lg" :disabled="shuffling" @click="emit('deal')">
-            {{ shuffling ? 'Sto mescolando…' : 'Distribuisci le carte' }}
+            </svg>
+            <span>Tabellone</span>
          </button>
-      </section>
 
-      <!-- Dichiarazione: un tocco e fatto -->
-      <section v-if="bidding && canAct" class="panel" aria-label="Dichiarazione">
-         <p class="bid-title">Quante prese farai?</p>
-         <div class="bid-grid">
+         <div class="action">
+            <!-- Presa completa: chi ha vinto la raccoglie -->
             <button
-               v-for="n in bidOptions"
-               :key="n"
+               v-if="collectingPhase && myTurn && collectReady && !paused"
                type="button"
-               class="btn bid"
-               :disabled="n === view.forbiddenBid"
-               @click="emit('bid', n)"
+               class="btn btn-primary btn-lg wide-btn"
+               @click="emit('collect')"
             >
-               {{ n }}
+               Raccogli carte
             </button>
-         </div>
-         <p v-if="view.forbiddenBid !== null" class="muted hint">Da dealer non puoi dire {{ view.forbiddenBid }}.</p>
-      </section>
 
-      <!-- La mia mano -->
+            <!-- Il dealer dà le carte, dopo aver mescolato -->
+            <button
+               v-else-if="dealingPhase && myTurn && !shown && !paused"
+               type="button"
+               class="btn btn-primary btn-lg wide-btn"
+               :disabled="shuffling"
+               @click="emit('deal')"
+            >
+               {{ shuffling ? 'Sto mescolando…' : 'Distribuisci le carte' }}
+            </button>
+
+            <!-- Dichiarazione: un tocco e fatto -->
+            <div v-else-if="bidding && canAct" class="bid-box" role="group" aria-labelledby="bid-title">
+               <p id="bid-title" class="bid-title">Quante prese farai?</p>
+               <div class="bid-grid">
+                  <button
+                     v-for="n in bidOptions"
+                     :key="n"
+                     type="button"
+                     class="btn bid"
+                     :disabled="n === view.forbiddenBid"
+                     @click="emit('bid', n)"
+                  >
+                     {{ n }}
+                  </button>
+               </div>
+               <p v-if="view.forbiddenBid !== null" class="muted hint">
+                  Da dealer non puoi dire {{ view.forbiddenBid }}.
+               </p>
+            </div>
+
+            <!-- Altrimenti: come stai andando in questa mano -->
+            <div v-else-if="!finished && myBid !== null && myBid !== undefined" class="mine-box">
+               <span class="mine-label">Le tue prese</span>
+               <span class="mine-value" :class="{ exact: myTaken === myBid, over: myTaken > myBid }"
+                  >{{ myTaken }}<small>/{{ myBid }}</small></span
+               >
+            </div>
+         </div>
+      </aside>
+
+      <!-- La mia mano: un tocco gioca, trascinando si riordina -->
       <Hand
          v-if="view.hand.length"
          class="hand-slot"
@@ -350,64 +512,132 @@ const clock = computed(() => {
          :enabled="canAct && !bidding"
          @play="emit('play', $event)"
       />
+      <div v-else class="hand-slot empty" aria-hidden="true"></div>
 
-      <!-- Tabellone punti -->
-      <details v-if="view.history.length" class="board">
-         <summary class="link">Tabellone</summary>
-         <div class="scroll">
-            <table>
-               <thead>
-                  <tr>
-                     <th>Mano</th>
-                     <th v-for="seat in seats" :key="seat">{{ nameOf(seat) }}</th>
-                  </tr>
-               </thead>
-               <tbody>
-                  <tr v-for="h in view.history" :key="h.handIndex">
-                     <th>{{ h.handIndex + 1 }}</th>
-                     <td v-for="seat in seats" :key="seat" :class="{ exact: h.bids[seat] === h.taken[seat] }">
-                        {{ h.points[seat] }}
-                     </td>
-                  </tr>
-               </tbody>
-               <tfoot>
-                  <tr>
-                     <th>Totale</th>
-                     <td v-for="seat in seats" :key="seat">{{ view.totals[seat] }}</td>
-                  </tr>
-               </tfoot>
-            </table>
+      <!-- Tocca a te: grande, al centro dello schermo, sparisce da sola -->
+      <div v-if="yourTurnFlash" class="your-turn" aria-hidden="true">
+         <span>Tocca a te</span>
+      </div>
+
+      <!-- Tabellone a tutto schermo -->
+      <Teleport to="body">
+         <div v-if="boardOpen" class="board" role="dialog" aria-modal="true" aria-labelledby="board-title">
+            <header class="board-head">
+               <h2 id="board-title">Tabellone</h2>
+               <span class="muted"
+                  >Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }} di {{ view.handsTotal }}</span
+               >
+               <button ref="closeBtn" type="button" class="close" aria-label="Chiudi il tabellone" @click="closeBoard">
+                  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                     <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                  </svg>
+               </button>
+            </header>
+
+            <div class="board-scroll">
+               <table class="score">
+                  <thead>
+                     <tr>
+                        <th scope="col" class="hcol">Mano</th>
+                        <th v-for="seat in seats" :key="seat" scope="col" :class="{ me: seat === view.seat }">
+                           {{ nameOf(seat) }}
+                        </th>
+                     </tr>
+                  </thead>
+                  <tbody>
+                     <tr
+                        v-for="row in boardRows"
+                        :key="row.index"
+                        :class="{ current: row.current, future: !row.played && !row.current }"
+                     >
+                        <th scope="row" class="hcol">
+                           <span class="hrow">
+                              <span class="hnum">{{ row.index + 1 }}</span>
+                              <span class="hcards">{{ row.cards }} {{ row.cards === 1 ? 'carta' : 'carte' }}</span>
+                           </span>
+                        </th>
+                        <td v-for="seat in seats" :key="seat" :class="{ me: seat === view.seat }">
+                           <template v-if="row.played">
+                              <span class="pts" :class="{ exact: row.played.bids[seat] === row.played.taken[seat] }">{{
+                                 row.played.points[seat]
+                              }}</span>
+                              <span class="detail">{{ row.played.taken[seat] }}/{{ row.played.bids[seat] }}</span>
+                           </template>
+                           <template v-else-if="row.current && view.bids[seat] !== null">
+                              <span class="detail now">{{ view.taken[seat] }}/{{ view.bids[seat] }}</span>
+                           </template>
+                        </td>
+                     </tr>
+                  </tbody>
+                  <tfoot>
+                     <tr>
+                        <th scope="row" class="hcol">Totale</th>
+                        <td
+                           v-for="seat in seats"
+                           :key="seat"
+                           :class="{
+                              me: seat === view.seat,
+                              best: view.history.length && view.totals[seat] === bestTotal,
+                           }"
+                        >
+                           {{ view.totals[seat] }}
+                        </td>
+                     </tr>
+                  </tfoot>
+               </table>
+            </div>
+
+            <p class="legend muted">
+               In ogni casella: punti e, sotto, prese fatte/dichiarate. In verde chi ha fatto esattamente quanto aveva
+               dichiarato. Sul tavolo, sotto ogni nome: prese/dichiarate · punti · ★ ultima presa.
+            </p>
          </div>
-      </details>
+      </Teleport>
    </div>
 </template>
 
 <style scoped>
 .game {
-   display: flex;
-   flex-direction: column;
-   gap: 12px;
+   height: 100%;
+   display: grid;
+   grid-template-columns: minmax(0, 1fr) clamp(200px, 20vw, 280px);
+   grid-template-rows: auto minmax(0, 1fr) auto;
+   grid-template-areas:
+      'bar bar'
+      'table dock'
+      'hand hand';
+   gap: 8px 12px;
 }
 
-/* Barra sempre in vista in cima */
+/* ---------- Barra in alto ---------- */
+
 .bar {
-   position: sticky;
-   top: 0;
-   z-index: 10;
-   padding: 8px 4px 10px;
-   background: var(--c-bg);
+   grid-area: bar;
+   display: grid;
+   grid-template-columns: 1fr auto 1fr;
+   align-items: center;
+   gap: 16px;
+   min-height: 56px;
+   padding: 6px 4px;
    border-bottom: 1px solid var(--c-line);
-   display: flex;
-   flex-direction: column;
-   gap: 2px;
 }
 
-.line1 {
+.info {
    display: flex;
    align-items: baseline;
    flex-wrap: wrap;
-   gap: 6px;
+   gap: 6px 8px;
    font-size: 0.95rem;
+   min-width: 0;
+}
+
+.room-code {
+   padding: 2px 8px;
+   border-radius: 8px;
+   background: var(--c-surface-2);
+   font-weight: 700;
+   letter-spacing: 0.12em;
+   font-size: 0.85rem;
 }
 
 .hand-no {
@@ -418,19 +648,25 @@ const clock = computed(() => {
    color: var(--c-faint);
 }
 
-.soundlink {
-   font-size: 0.85rem;
-   font-weight: 500;
-}
-
-.line2.took {
-   color: var(--c-accent);
-   font-size: 1.1rem;
-}
-
 /* la riga del turno non va mai a capo: altrimenti la barra cambia altezza e il tavolo salta */
-.turn {
+.turn-line {
    min-width: 0;
+   text-align: center;
+   font-size: clamp(1.2rem, 2.2vw, 1.6rem);
+   font-weight: 700;
+   color: var(--c-muted);
+}
+
+.turn-line.mine {
+   color: var(--c-accent);
+}
+
+.turn-line.took {
+   color: var(--c-accent);
+}
+
+.turn {
+   display: block;
    white-space: nowrap;
    overflow: hidden;
    text-overflow: ellipsis;
@@ -447,46 +683,22 @@ const clock = computed(() => {
    color: #cf3333;
 }
 
-.deal {
+.tools {
    display: flex;
-   justify-content: center;
-}
-
-.hand-slot {
-   transition: opacity 0.4s ease;
-}
-
-.hand-slot.concealed {
-   opacity: 0;
-}
-
-.side {
-   display: flex;
-   align-items: baseline;
+   align-items: center;
+   justify-content: flex-end;
    gap: 14px;
 }
 
-.pause {
+.tools .link {
    font-size: 0.9rem;
    font-weight: 500;
-}
-
-.line2 {
-   display: flex;
-   align-items: baseline;
-   justify-content: space-between;
-   gap: 12px;
-   font-size: 1.25rem;
-   font-weight: 700;
-   color: var(--c-muted);
-}
-
-.line2.mine {
-   color: var(--c-accent);
-   font-size: 1.4rem;
+   min-height: 44px;
 }
 
 .clock {
+   font-size: 1.3rem;
+   font-weight: 700;
    font-variant-numeric: tabular-nums;
    color: var(--c-text);
 }
@@ -495,46 +707,90 @@ const clock = computed(() => {
    color: var(--c-danger);
 }
 
-.paused {
-   position: absolute;
-   inset: 12% 10%;
-   z-index: 6;
+/* ---------- Tavolo e colonna laterale ---------- */
+
+.table-area {
+   grid-area: table;
+   position: relative;
+   min-width: 0;
+   min-height: 0;
+}
+
+.dock {
+   grid-area: dock;
    display: flex;
    flex-direction: column;
+   gap: 12px;
+   min-height: 0;
+}
+
+.board-btn {
+   display: flex;
    align-items: center;
    justify-content: center;
-   gap: 12px;
+   gap: 10px;
+   min-height: 56px;
+   padding: 0 16px;
+   border-radius: 16px;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface);
+   color: var(--c-text);
+   font: inherit;
+   font-size: 1.05rem;
+   font-weight: 700;
+   cursor: pointer;
+   flex-shrink: 0;
+}
+
+.board-btn:hover {
+   background: var(--c-hover);
+}
+
+.board-btn:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.board-btn svg {
+   color: var(--c-accent);
+}
+
+.action {
+   flex: 1;
+   min-height: 0;
+   display: flex;
+   flex-direction: column;
+   justify-content: center;
+   overflow-y: auto;
+}
+
+.wide-btn {
+   width: 100%;
+}
+
+.bid-box {
    padding: 16px;
    border-radius: 20px;
-   background: color-mix(in srgb, var(--c-bg) 90%, transparent);
-   border: 1px solid var(--c-line-strong);
-   text-align: center;
-}
-
-.paused p {
-   margin: 0;
-}
-
-.paused-title {
-   font-size: 1.3rem;
-   font-weight: 700;
+   background: var(--c-panel);
+   border: 1px solid var(--c-accent-line);
 }
 
 .bid-title {
-   margin: 0 0 10px;
+   margin: 0 0 12px;
    text-align: center;
-   font-size: 1.05rem;
-   font-weight: 600;
+   font-size: 1.1rem;
+   font-weight: 700;
 }
 
 .bid-grid {
    display: grid;
-   grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+   grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
    gap: 8px;
 }
 
 .bid {
-   min-height: 64px;
+   min-height: 60px;
+   padding: 0;
    font-size: 1.5rem;
    font-weight: 700;
 }
@@ -545,15 +801,122 @@ const clock = computed(() => {
    text-align: center;
 }
 
-.final h2 {
-   font-size: 1.3rem;
-   margin-bottom: 12px;
+.mine-box {
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   gap: 2px;
+   padding: 16px;
+   border-radius: 20px;
+   background: var(--c-panel);
+}
+
+.mine-label {
+   font-size: 0.85rem;
+   font-weight: 600;
+   color: var(--c-muted);
+}
+
+.mine-value {
+   font-size: 2.4rem;
+   font-weight: 700;
+   line-height: 1.1;
+   font-variant-numeric: tabular-nums;
+}
+
+.mine-value small {
+   font-size: 0.55em;
+   color: var(--c-muted);
+}
+
+.mine-value.exact {
+   color: var(--c-success);
+}
+
+.mine-value.over {
+   color: var(--c-danger);
+}
+
+/* ---------- Mano ---------- */
+
+.hand-slot {
+   grid-area: hand;
+   min-width: 0;
+   transition: opacity 0.4s ease;
+}
+
+.hand-slot.concealed {
+   opacity: 0;
+}
+
+/* senza carte (si mescola, fine partita) la mano tiene comunque il suo posto: il tavolo non salta */
+.hand-slot.empty {
+   height: calc(min(104px, 15dvh) * 1.42 + 14px);
+}
+
+/* Il suggerimento di girare il telefono si vede solo sul telefono in verticale */
+.rotate-hint {
+   display: none;
+   position: absolute;
+   top: 4px;
+   left: 50%;
+   transform: translateX(-50%);
+   z-index: 7;
+   margin: 0;
+   width: max-content;
+   max-width: calc(100% - 16px);
+   align-items: center;
+   gap: 4px;
+   padding: 2px 4px 2px 12px;
+   border-radius: 999px;
+   background: var(--c-surface-2);
+   border: 1px solid var(--c-line-strong);
+   font-size: 0.85rem;
+   font-weight: 600;
+}
+
+.rotate-hint .link {
+   padding: 6px 10px;
+   text-decoration: none;
+}
+
+/* ---------- Riquadri sopra il tavolo: pausa e classifica finale ---------- */
+
+.overlay {
+   position: absolute;
+   inset: 10% 12%;
+   z-index: 6;
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   justify-content: center;
+   gap: 12px;
+   padding: 20px;
+   border-radius: 20px;
+   background: color-mix(in srgb, var(--c-bg) 92%, transparent);
+   border: 1px solid var(--c-line-strong);
+   text-align: center;
+   overflow-y: auto;
+}
+
+.overlay p {
+   margin: 0;
+}
+
+.overlay-title {
+   font-size: 1.4rem;
+   font-weight: 700;
+}
+
+.final {
+   justify-content: flex-start;
 }
 
 .ranking {
    list-style: none;
    margin: 0;
    padding: 0;
+   width: min(100%, 420px);
    display: flex;
    flex-direction: column;
    gap: 6px;
@@ -567,6 +930,7 @@ const clock = computed(() => {
    padding: 0 14px;
    border-radius: 12px;
    background: var(--c-inset);
+   text-align: left;
 }
 
 .ranking li.me {
@@ -584,43 +948,477 @@ const clock = computed(() => {
    font-weight: 600;
 }
 
-.pts {
+.ranking .pts {
    font-weight: 700;
    font-size: 1.2rem;
 }
 
-.board summary {
+/* ---------- Tocca a te ---------- */
+
+.your-turn {
+   position: fixed;
+   inset: 0;
+   z-index: 1500;
+   display: grid;
+   place-items: center;
+   pointer-events: none; /* si può già toccare la carta mentre la scritta sfuma */
+}
+
+.your-turn span {
+   padding: 0.25em 0.8em;
+   border-radius: 0.5em;
+   background: color-mix(in srgb, var(--c-bg) 82%, transparent);
+   border: 3px solid var(--c-accent);
+   color: var(--c-accent);
+   font-size: clamp(3rem, 9vw, 7rem);
+   font-weight: 700;
+   letter-spacing: -0.02em;
+   white-space: nowrap;
+   box-shadow:
+      0 0 60px 10px var(--c-focus),
+      0 20px 60px rgba(0, 0, 0, 0.6);
+   animation: your-turn 1.5s ease both;
+}
+
+@keyframes your-turn {
+   0% {
+      opacity: 0;
+      transform: scale(0.6);
+   }
+   15% {
+      opacity: 1;
+      transform: scale(1.06);
+   }
+   25% {
+      transform: scale(1);
+   }
+   75% {
+      opacity: 1;
+      transform: scale(1);
+   }
+   100% {
+      opacity: 0;
+      transform: scale(1.04);
+   }
+}
+
+/* ---------- Tabellone a tutto schermo ---------- */
+
+.board {
+   position: fixed;
+   inset: 0;
+   z-index: 2000;
+   display: flex;
+   flex-direction: column;
+   gap: 12px;
+   padding: calc(12px + env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right))
+      calc(16px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left));
+   background: var(--c-bg);
+   animation: board-in 0.18s ease-out;
+}
+
+@keyframes board-in {
+   from {
+      opacity: 0;
+      transform: translateY(12px);
+   }
+}
+
+.board-head {
+   display: flex;
+   align-items: center;
+   gap: 16px;
+}
+
+.board-head h2 {
+   font-size: 1.6rem;
+}
+
+.close {
+   margin-left: auto;
+   width: 52px;
+   height: 52px;
+   border-radius: 50%;
+   display: grid;
+   place-items: center;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface-2);
+   color: var(--c-text);
    cursor: pointer;
-   display: inline-block;
 }
 
-.scroll {
-   overflow-x: auto;
-   margin-top: 10px;
+.close:hover {
+   background: var(--c-hover);
 }
 
-table {
-   border-collapse: collapse;
+.close:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.board-scroll {
+   flex: 1;
+   min-height: 0;
+   overflow: auto;
+   border-radius: 16px;
+   background: var(--c-panel);
+}
+
+.score {
    width: 100%;
+   height: 100%; /* le righe si allargano fino a riempire lo schermo; se non ci stanno, si scorre */
+   border-collapse: collapse;
    font-variant-numeric: tabular-nums;
 }
 
-th,
-td {
-   padding: 6px 10px;
+.score th,
+.score td {
+   padding: 6px 12px;
    text-align: center;
    border-bottom: 1px solid var(--c-line);
    white-space: nowrap;
 }
 
-td.exact {
-   color: var(--c-success);
+.score thead th {
+   position: sticky;
+   top: 0;
+   z-index: 1;
+   background: var(--c-surface);
+   padding-block: 12px;
+   font-size: 1.05rem;
+}
+
+.score thead th.me {
+   color: var(--c-accent);
+}
+
+.score td.me {
+   background: color-mix(in srgb, var(--c-accent) 6%, transparent);
+}
+
+.hcol {
+   text-align: left;
+   width: 1%;
+}
+
+.hrow {
+   display: flex;
+   align-items: baseline;
+   gap: 10px;
+}
+
+.hnum {
+   font-weight: 700;
+   min-width: 2ch;
+}
+
+.hcards {
+   font-size: 0.8rem;
+   font-weight: 500;
+   color: var(--c-faint);
+}
+
+.score .pts {
+   display: block;
+   font-size: 1.15rem;
    font-weight: 700;
 }
 
-tfoot th,
-tfoot td {
+.score .pts.exact {
+   color: var(--c-success);
+}
+
+.detail {
+   display: block;
+   font-size: 0.75rem;
+   color: var(--c-muted);
+}
+
+.detail.now {
+   font-size: 0.95rem;
+   font-weight: 600;
+   color: var(--c-accent-soft);
+}
+
+.score tr.current {
+   background: var(--c-accent-bg);
+}
+
+.score tr.future {
+   color: var(--c-faint);
+}
+
+.score tfoot th,
+.score tfoot td {
+   position: sticky;
+   bottom: 0;
+   background: var(--c-surface);
+   padding-block: 12px;
+   font-size: 1.3rem;
    font-weight: 700;
    border-bottom: none;
+}
+
+.score tfoot td.best {
+   color: var(--c-accent);
+}
+
+.legend {
+   margin: 0;
+   font-size: 0.85rem;
+}
+
+/* ---------- In verticale: la colonna diventa una striscia sotto il tavolo ---------- */
+
+@media (orientation: portrait), (max-width: 599px) {
+   .game {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto auto;
+      grid-template-areas: 'bar' 'table' 'dock' 'hand';
+   }
+
+   .bar {
+      grid-template-columns: 1fr auto;
+      grid-template-areas:
+         'info tools'
+         'turn turn';
+      row-gap: 2px;
+   }
+
+   .info {
+      grid-area: info;
+   }
+
+   .tools {
+      grid-area: tools;
+   }
+
+   .turn-line {
+      grid-area: turn;
+      text-align: left;
+   }
+
+   .dock {
+      flex-direction: row;
+      align-items: center;
+      min-height: 64px;
+   }
+
+   .board-btn {
+      min-height: 52px;
+      font-size: 0.95rem;
+   }
+
+   .action {
+      overflow: visible;
+   }
+
+   .bid-box {
+      padding: 10px;
+      border-radius: 16px;
+   }
+
+   .bid-title {
+      margin-bottom: 8px;
+      font-size: 0.95rem;
+   }
+
+   .bid-grid {
+      grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+      gap: 6px;
+   }
+
+   .bid {
+      min-height: 52px;
+      font-size: 1.3rem;
+   }
+
+   .mine-box {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: center;
+      gap: 10px;
+      padding: 8px 14px;
+   }
+
+   .mine-value {
+      font-size: 1.6rem;
+   }
+
+   .overlay {
+      inset: 6% 4%;
+   }
+}
+
+/* ---------- Telefono in orizzontale: il tavolo prende tutta l'altezza ---------- */
+
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) {
+   .game {
+      grid-template-columns: minmax(0, 1fr) clamp(168px, 22vw, 210px);
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-areas:
+         'table bar'
+         'table dock'
+         'hand dock';
+      gap: 6px 10px;
+   }
+
+   /* la barra diventa la testa della colonna destra: info, turno (può andare a capo), tempo e link */
+   .bar {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 2px;
+      min-height: 0;
+      padding: 2px 0 6px;
+   }
+
+   .info {
+      font-size: 0.8rem;
+      gap: 2px 6px;
+   }
+
+   .room-code {
+      font-size: 0.72rem;
+      padding: 1px 6px;
+   }
+
+   .turn-line {
+      text-align: left;
+      font-size: 1.05rem;
+      line-height: 1.2;
+   }
+
+   .turn {
+      white-space: normal;
+   }
+
+   .tools {
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: 0 12px;
+   }
+
+   .tools .link {
+      min-height: 32px;
+      padding: 4px 0;
+      font-size: 0.8rem;
+   }
+
+   .clock {
+      font-size: 1.05rem;
+   }
+
+   .dock {
+      gap: 8px;
+   }
+
+   .board-btn {
+      min-height: 44px;
+      font-size: 0.9rem;
+      border-radius: 12px;
+   }
+
+   .action {
+      justify-content: flex-start;
+   }
+
+   .bid-box {
+      padding: 8px;
+      border-radius: 14px;
+   }
+
+   .bid-title {
+      margin-bottom: 6px;
+      font-size: 0.85rem;
+   }
+
+   .bid-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+   }
+
+   .bid {
+      min-height: 44px;
+      font-size: 1.2rem;
+      border-radius: 10px;
+   }
+
+   .hint {
+      margin-top: 6px;
+      font-size: 0.75rem;
+   }
+
+   .wide-btn {
+      min-height: 52px;
+      padding: 0 10px;
+      font-size: 1rem;
+   }
+
+   .mine-box {
+      padding: 8px;
+      border-radius: 14px;
+   }
+
+   .mine-value {
+      font-size: 1.8rem;
+   }
+
+   .overlay {
+      inset: 4% 6%;
+      gap: 8px;
+      padding: 12px;
+   }
+
+   .overlay-title {
+      font-size: 1.1rem;
+   }
+
+   .ranking li {
+      min-height: 36px;
+   }
+}
+
+/* ---------- Telefono in verticale ---------- */
+
+@media (max-width: 599px) and (orientation: portrait) {
+   .rotate-hint {
+      display: flex;
+   }
+}
+
+/* Telefono: il tabellone diventa solo l'icona, così i numeri da dichiarare stanno su una riga */
+@media (max-width: 599px) {
+   .board-btn {
+      position: relative;
+      width: 52px;
+      padding: 0;
+   }
+
+   .board-btn span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+   }
+
+   .bid-grid {
+      grid-template-columns: repeat(auto-fit, minmax(30px, 1fr));
+      gap: 4px;
+   }
+
+   .bid {
+      min-height: 48px;
+      font-size: 1.15rem;
+   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+   .your-turn span,
+   .board {
+      animation: none;
+   }
 }
 </style>

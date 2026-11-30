@@ -1,10 +1,8 @@
 /*
- * Tema "Sera" (stesso del segnapunti sette-game), scuro predefinito e chiaro.
- * Il tema si sceglie con il pulsante in alto a destra: imposta data-theme su <html>.
+ * Tema "Sera" (stesso del segnapunti sette-game), solo scuro.
  */
 
-:root,
-[data-theme='dark'] {
+:root {
    --c-bg: #0f1115;
    --c-surface: #1a1d24;
    --c-inset: #1a1d24; /* riquadri dentro un pannello */
@@ -32,36 +30,6 @@
    --c-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
    --c-focus: rgba(255, 138, 61, 0.35);
    color-scheme: dark;
-}
-
-:root[data-theme='light'] {
-   --c-bg: #f2efea;
-   --c-surface: #ffffff;
-   --c-inset: #f4f1ec;
-   --c-surface-2: #ebe7e0;
-   --c-panel: #ffffff;
-   --c-line: #e3ded5;
-   --c-line-strong: #cbc4b8;
-   --c-hover: #ded8ce;
-   --c-text: #1b1d22;
-   --c-muted: #5d6370;
-   --c-faint: #a39d93;
-   --c-strong-hover: #000000;
-   --c-accent: #f0701e;
-   --c-accent-hover: #f5843a;
-   --c-accent-soft: #b4500f;
-   --c-accent-ink: #1a1209;
-   --c-accent-bg: #fdecdf;
-   --c-accent-line: #f2c29f;
-   --c-danger: #cf3333;
-   --c-danger-line: #efb3b3;
-   --c-danger-bg-soft: #fdeeee;
-   --c-success: #188a4f;
-   --c-success-bg: #e2f4e9;
-   --c-success-line: #b3dfc4;
-   --c-shadow: 0 4px 16px rgba(60, 45, 30, 0.12);
-   --c-focus: rgba(240, 112, 30, 0.35);
-   color-scheme: light;
 }
 
 *,

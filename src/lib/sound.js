@@ -70,7 +70,37 @@ function burst({ at = 0, duration = 0.06, freq = 2000, q = 1, gain = 0.2, type =
    }
 }
 
+/** Una nota di campanello: attacco rapido e coda che sfuma. */
+function bell({ at = 0, freq = 880, duration = 0.5, gain = 0.18 }) {
+   if (muted) return;
+   const c = context();
+   if (!c || c.state !== 'running') return;
+   const t = c.currentTime + at;
+   // fondamentale più un'armonica leggera: suona "di metallo" senza essere stridulo
+   for (const [mult, g] of [
+      [1, gain],
+      [2.01, gain * 0.25],
+   ]) {
+      const osc = c.createOscillator();
+      const amp = c.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq * mult;
+      amp.gain.setValueAtTime(0.0001, t);
+      amp.gain.exponentialRampToValueAtTime(g, t + 0.01);
+      amp.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+      osc.connect(amp).connect(c.destination);
+      osc.start(t);
+      osc.stop(t + duration + 0.02);
+   }
+}
+
 export const sound = {
+   /** Tocca a te: due note che salgono, ben riconoscibili anche con la chiamata aperta. */
+   yourTurn() {
+      bell({ freq: 784, duration: 0.35 }); // Sol
+      bell({ at: 0.14, freq: 1047, duration: 0.6 }); // Do sopra
+   },
+
    /** Una carta data a qualcuno. */
    deal() {
       burst({ duration: 0.05, freq: 3200 + Math.random() * 800, q: 0.8, gain: 0.14 });

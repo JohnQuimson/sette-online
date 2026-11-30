@@ -276,47 +276,98 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
             <slot />
          </div>
       </div>
-      <p class="legend muted">
-         Sotto ogni nome: prese fatte / dichiarate · punti · ★ ultima presa. Le carte accanto sono le prese.
-      </p>
    </div>
 </template>
 
 <style scoped>
+/* Il tavolo occupa tutto lo spazio che gli lascia la pagina (larghezza e altezza) mantenendo le proporzioni */
 .table-wrap {
+   container: table-area / size;
    width: 100%;
+   height: 100%;
+   display: grid;
+   place-items: center;
 }
 
 /* Le misure (carte, riquadri) si calcolano sulla larghezza del tavolo, non su quella della pagina */
 .stage {
+   --ar: 1.6; /* 16:10, tavolo largo: PC, tablet in orizzontale */
    container-type: inline-size;
-   width: 100%;
+   width: min(100cqw, 100cqh * var(--ar));
+   aspect-ratio: var(--ar);
 }
 
 .table {
-   --chip-w: clamp(84px, 26cqw, 132px);
-   --chip-h: 52px;
-   --cw: clamp(34px, 10.5cqw, 66px); /* carte sul tavolo */
+   --chip-w: clamp(90px, 17cqw, 176px);
+   --chip-h: clamp(56px, 7cqw, 72px);
+   --cw: clamp(34px, 7.5cqw, 92px); /* carte sul tavolo */
+   --name-size: clamp(0.9rem, 1.7cqw, 1.2rem);
+   --stat-size: clamp(0.78rem, 1.35cqw, 0.95rem);
+   --play-x: 19%; /* dove cade la carta giocata, rispetto al centro: in orizzontale e in verticale */
+   --play-y: 25%;
    position: relative;
    width: 100%;
-   aspect-ratio: 10 / 11;
+   height: 100%;
 }
 
-@media (min-width: 640px) {
+.table .center {
+   --cw: clamp(30px, 6cqw, 74px);
+}
+
+/* Spazio largo e basso (telefono in orizzontale): tavolo più allungato e riquadri più bassi,
+   così le carte giocate non finiscono sotto i nomi */
+@container table-area (aspect-ratio > 1.9) {
    .stage {
-      /* lascia sotto lo spazio per la mano: barra e intestazione (~150px) + carte (~180px) */
-      max-width: max(520px, calc((100dvh - 400px) * 1.6));
-      margin-inline: auto;
+      --ar: 1.95;
    }
 
    .table {
-      aspect-ratio: 16 / 10;
-      --chip-h: 58px;
-      --cw: clamp(34px, 8cqw, 62px);
+      --chip-w: clamp(88px, 16cqw, 150px);
+      --chip-h: 44px;
+      --cw: clamp(32px, 6.4cqw, 62px);
+      --name-size: 0.88rem;
+      --stat-size: 0.74rem;
+      --play-x: 25%; /* c'è spazio in orizzontale: le carte stanno lontane da briscola e mazzo */
+      --play-y: 21%;
    }
 
    .table .center {
-      --cw: clamp(30px, 6.5cqw, 52px);
+      --cw: clamp(28px, 5.4cqw, 52px);
+   }
+
+   .table .chip {
+      padding: 3px 6px 5px;
+      border-radius: 11px;
+   }
+}
+
+/* Ancora più largo (telefoni lunghi in orizzontale): si allunga ancora, i giocatori si distribuiscono meglio */
+@container table-area (aspect-ratio > 2.3) {
+   .stage {
+      --ar: 2.3;
+   }
+
+   .table {
+      --play-x: 26%;
+   }
+}
+
+/* Spazio stretto e alto (telefono in verticale): tavolo quasi quadrato */
+@container table-area (aspect-ratio < 1.15) {
+   .stage {
+      --ar: 0.91;
+   }
+
+   .table {
+      --chip-w: clamp(84px, 26cqw, 132px);
+      --chip-h: 52px;
+      --cw: clamp(34px, 10.5cqw, 66px);
+      --name-size: 0.95rem;
+      --stat-size: 0.78rem;
+   }
+
+   .table .center {
+      --cw: clamp(30px, 8.5cqw, 56px);
    }
 }
 
@@ -377,8 +428,8 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 /* Il mazzo davanti al dealer, mentre mescola */
 .deckfront {
    position: absolute;
-   left: calc(50% + var(--cos) * 19%);
-   top: calc(50% + var(--sin) * 25%);
+   left: calc(50% + var(--cos) * var(--play-x));
+   top: calc(50% + var(--sin) * var(--play-y));
    width: var(--cw);
    height: calc(var(--cw) * 1.42);
    transform: translate(-50%, -50%);
@@ -438,8 +489,8 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
 .played {
    position: absolute;
-   left: calc(50% + var(--cos) * 19%);
-   top: calc(50% + var(--sin) * 25%);
+   left: calc(50% + var(--cos) * var(--play-x));
+   top: calc(50% + var(--sin) * var(--play-y));
    transform: translate(-50%, -50%);
    z-index: 2;
    animation: drop 0.22s ease-out;
@@ -513,14 +564,14 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 .nm {
    max-width: 100%;
    font-weight: 700;
-   font-size: 0.95rem;
+   font-size: var(--name-size);
    overflow: hidden;
    text-overflow: ellipsis;
    white-space: nowrap;
 }
 
 .st {
-   font-size: 0.78rem;
+   font-size: var(--stat-size);
    color: var(--c-muted);
    white-space: nowrap;
    font-variant-numeric: tabular-nums;
@@ -650,12 +701,6 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
 .bar.low {
    background: var(--c-danger);
-}
-
-.legend {
-   margin: 4px 0 0;
-   text-align: center;
-   font-size: 0.75rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
