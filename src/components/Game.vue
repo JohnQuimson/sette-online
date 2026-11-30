@@ -363,14 +363,6 @@ const turnText = computed(() => {
 // Quante prese sono state dichiarate finora (in una mano ce ne sono `cards`: una per ogni carta a testa)
 const declaredTotal = computed(() => props.view.bids.reduce((sum, b) => sum + (b ?? 0), 0));
 
-const stepText = computed(() => {
-   if (finished.value || setupPhase.value) return '';
-   if (dealingPhase.value) return 'si mescola';
-   return bidding.value
-      ? `dichiarate ${declaredTotal.value} su ${props.view.cards}`
-      : `presa ${props.view.trickNo} di ${props.view.cards}`;
-});
-
 const clock = computed(() => {
    const s = secondsLeft.value;
    return s === null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -508,10 +500,6 @@ onBeforeUnmount(() => {
                   <span :title="`${view.cards} carte a testa, quindi ${view.cards} prese in palio`"
                      >{{ view.cards }} {{ view.cards === 1 ? 'presa' : 'prese' }}</span
                   >
-               </template>
-               <template v-if="stepText">
-                  <span class="sep">·</span>
-                  <span class="muted">{{ stepText }}</span>
                </template>
                <span
                   v-if="!spectating && spectators.length"
@@ -833,10 +821,6 @@ onBeforeUnmount(() => {
                      <dt>Vedono le carte</dt>
                      <dd>{{ viewers.map((w) => w.name).join(', ') }}</dd>
                   </template>
-                  <template v-if="stepText">
-                     <dt>Adesso</dt>
-                     <dd>{{ stepText }}</dd>
-                  </template>
                </dl>
                <button type="button" class="btn btn-lg" @click="infoOpen = false">Chiudi</button>
             </section>
@@ -864,8 +848,8 @@ onBeforeUnmount(() => {
             <span>Tabellone</span>
          </button>
 
-         <!-- Durante le dichiarazioni: a quante prese si è arrivati, e cosa non può dire chi chiude il giro -->
-         <p v-if="bidding" class="bid-total" aria-live="polite">
+         <!-- Per tutta la partita: quante prese sono state dichiarate in questa mano; a chi chiude il giro, cosa non può dire -->
+         <p v-if="!setupPhase && !finished" class="bid-total" aria-live="polite">
             <span
                >Dichiarate <b>{{ declaredTotal }}</b> su {{ view.cards }}</span
             >
