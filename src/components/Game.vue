@@ -461,6 +461,51 @@ onBeforeUnmount(() => {
                   <circle cx="12" cy="7.5" r="1.4" fill="currentColor" />
                </svg>
             </button>
+            <!-- Solo su telefono: tabellone, tempo e suono stanno in alto, al posto delle scritte -->
+            <button
+               type="button"
+               class="top-btn board-top"
+               aria-haspopup="dialog"
+               aria-label="Tabellone"
+               @click="openBoard"
+            >
+               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                     d="M4 5h16M4 12h16M4 19h16M9.5 5v14M15 5v14"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2"
+                     stroke-linecap="round"
+                  />
+               </svg>
+            </button>
+            <span
+               v-if="clock && !paused && !finished"
+               class="clock clock-top"
+               :class="{ low: secondsLeft <= HURRY_SECONDS }"
+               >{{ clock }}</span
+            >
+            <button
+               type="button"
+               class="top-btn sound-top"
+               :aria-label="soundOn ? 'Disattiva il suono' : 'Attiva il suono'"
+               @click="toggleSound"
+            >
+               <svg v-if="soundOn" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" />
+                  <path
+                     d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2"
+                     stroke-linecap="round"
+                  />
+               </svg>
+               <svg v-else viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" />
+                  <path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+               </svg>
+            </button>
          </div>
 
          <div
@@ -620,6 +665,16 @@ onBeforeUnmount(() => {
             <span>Tabellone</span>
          </button>
 
+         <!-- Durante le dichiarazioni: a quante prese si è arrivati, e cosa non può dire chi chiude il giro -->
+         <p v-if="bidding" class="bid-total" aria-live="polite">
+            <span
+               >Dichiarate <b>{{ declaredTotal }}</b> su {{ view.cards }}</span
+            >
+            <span v-if="view.forbiddenBid !== null && canAct" class="forbidden"
+               >Non puoi dire <b>{{ view.forbiddenBid }}</b></span
+            >
+         </p>
+
          <div class="action">
             <!-- Chi guarda non ha azioni -->
             <div v-if="spectating" class="mine-box watching">
@@ -663,10 +718,6 @@ onBeforeUnmount(() => {
                      {{ n }}
                   </button>
                </div>
-               <p v-if="view.forbiddenBid !== null" class="muted hint">
-                  Da dealer non puoi dire {{ view.forbiddenBid }}.
-               </p>
-               <p class="muted hint">Finora dichiarate {{ declaredTotal }} prese su {{ view.cards }}.</p>
             </div>
 
             <!-- Hai appena dichiarato: puoi cambiare finché il giocatore dopo di te non dichiara -->
@@ -817,11 +868,6 @@ onBeforeUnmount(() => {
                   </tfoot>
                </table>
             </div>
-
-            <p class="legend muted">
-               In ogni casella: punti e, sotto, prese fatte/dichiarate. In verde chi ha fatto esattamente quanto aveva
-               dichiarato. Sul tavolo, sotto ogni nome: prese/dichiarate · punti · ★ ultima presa.
-            </p>
          </div>
       </Teleport>
    </div>
@@ -1074,15 +1120,130 @@ onBeforeUnmount(() => {
    inset: 0;
    z-index: 1300;
    pointer-events: none;
-   box-shadow:
-      inset 0 0 0 5px var(--c-accent),
-      inset 0 0 70px 8px rgba(255, 138, 61, 0.32);
-   animation: turn-aura 1.8s ease-in-out infinite;
+   box-shadow: inset 0 0 0 5px var(--c-accent); /* il bordo semplice resta per tutto il turno */
 }
 
-@keyframes turn-aura {
-   50% {
-      opacity: 0.6;
+/* il bagliore c'è solo all'inizio del turno, poi sparisce */
+.turn-aura::after {
+   content: '';
+   position: absolute;
+   inset: 0;
+   box-shadow: inset 0 0 70px 8px rgba(255, 138, 61, 0.42);
+   opacity: 0;
+   animation: turn-glow 1.6s ease-out 1;
+}
+
+@keyframes turn-glow {
+   0% {
+      opacity: 0;
+   }
+   20% {
+      opacity: 1;
+   }
+   100% {
+      opacity: 0;
+   }
+}
+
+/* ---------- Totale delle dichiarazioni, sotto il tabellone ---------- */
+
+.bid-total {
+   margin: 0;
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   gap: 2px;
+   padding: 8px 12px;
+   border-radius: 14px;
+   background: var(--c-panel);
+   font-size: 1rem;
+   color: var(--c-muted);
+   text-align: center;
+}
+
+.bid-total b {
+   color: var(--c-text);
+   font-size: 1.25em;
+}
+
+.bid-total .forbidden {
+   color: var(--c-accent);
+   font-weight: 700;
+}
+
+.bid-total .forbidden b {
+   color: var(--c-accent);
+}
+
+.top-btn,
+.clock-top {
+   display: none;
+}
+
+.top-btn {
+   place-items: center;
+   width: 36px;
+   height: 36px;
+   padding: 0;
+   border-radius: 50%;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface-2);
+   color: var(--c-text);
+   cursor: pointer;
+}
+
+.top-btn:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.board-top svg {
+   color: var(--c-accent);
+}
+
+/* Telefono: niente scritta del turno (lo dicono bordo e riquadro), tabellone e suono diventano icone in alto */
+@media (max-width: 599px), (max-height: 540px) {
+   .turn-line,
+   .tools > .link:first-child,
+   .dock > .board-btn {
+      display: none;
+   }
+
+   .top-btn,
+   .info-btn {
+      width: 32px;
+      height: 32px;
+   }
+
+   .top-btn {
+      display: inline-grid;
+   }
+
+   .info {
+      gap: 4px;
+   }
+
+   .clock-top {
+      display: inline-block;
+      font-size: 1rem;
+   }
+
+   .sound-top {
+      margin-left: auto;
+   }
+
+   .info {
+      align-items: center;
+      width: 100%;
+   }
+
+   .bid-total {
+      order: -1;
+      flex-direction: row;
+      justify-content: center;
+      gap: 14px;
+      padding: 4px 10px;
+      font-size: 0.9rem;
    }
 }
 
@@ -1646,11 +1807,6 @@ onBeforeUnmount(() => {
    color: var(--c-accent);
 }
 
-.legend {
-   margin: 0;
-   font-size: 0.85rem;
-}
-
 /* ---------- In verticale: la colonna diventa una striscia sotto il tavolo ---------- */
 
 @media (orientation: portrait), (max-width: 599px) {
@@ -1689,8 +1845,17 @@ onBeforeUnmount(() => {
 
    .dock {
       flex-direction: row;
+      flex-wrap: wrap;
       align-items: center;
       min-height: 64px;
+   }
+
+   .bid-total {
+      flex: 1 0 100%;
+   }
+
+   .action {
+      flex: 1 1 0;
    }
 
    .board-btn {
@@ -1743,7 +1908,7 @@ onBeforeUnmount(() => {
 
 @media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) {
    .game {
-      grid-template-columns: minmax(0, 1fr) clamp(168px, 22vw, 210px);
+      grid-template-columns: minmax(0, 1fr) clamp(186px, 22vw, 210px);
       grid-template-rows: auto minmax(0, 1fr) auto;
       grid-template-areas:
          'table bar'
@@ -1764,7 +1929,7 @@ onBeforeUnmount(() => {
 
    .info {
       font-size: 0.8rem;
-      gap: 2px 6px;
+      gap: 2px 4px;
    }
 
    .room-code {

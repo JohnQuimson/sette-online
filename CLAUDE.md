@@ -134,6 +134,12 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    (`onClose`) e si azzera quando qualcuno rientra (`markActive`); l'allarme del Durable Object è uno solo, `schedule()`
    sceglie la prima tra scadenza del turno e scadenza della stanza; allo scadere `expire()` fa `deleteAll()` e il codice
    può essere riusato. Stanze con qualcuno collegato non si chiudono mai.
+   **Telefono, seconda passata** (30/11): nello stesso criterio (sotto i 600px di larghezza o i 540px di altezza) sparisce
+   la riga del turno ("Tocca a X", "X ha preso con…"; resta il tempo, in alto accanto alle icone) e in alto stanno
+   le icone ⓘ, tabellone e suono (altoparlante/barrato, a destra) al posto dei link. In dichiarazione, sotto il tabellone
+   (su telefono sopra le dichiarazioni) c'è sempre "Dichiarate N su M"; a chi chiude il giro compare anche "Non puoi
+   dire X" (`.bid-total`). Il bordo arancione del "tocca a te" è fisso per tutto il turno; il bagliore interno
+   (`.turn-aura::after`) si vede solo all'inizio, una volta. L'aura rossa degli ultimi secondi non è cambiata.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).
