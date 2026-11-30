@@ -17,6 +17,7 @@ const props = defineProps({
    dealAnim: { type: Object, default: null }, // { order: [posti], rounds, stepMs } — si danno le carte
    revealDelayMs: { type: Number, default: 0 }, // la briscola si scopre quando finisce di dare le carte
    timeFraction: { type: Number, default: null }, // 0..1 del tempo rimasto a chi deve muovere (null = nessun timer)
+   drawShown: { type: Number, default: 0 }, // al tavolo: quante carte dell'estrazione del dealer sono già girate
 });
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
@@ -46,10 +47,23 @@ const bidSide = (s) => {
    return s.c > 0 ? 'left' : 'right';
 };
 
-const plays = computed(() => props.shown?.plays ?? props.view.trick);
+// Prima della prima mano le carte dell'estrazione stanno scoperte davanti ai giocatori, una alla volta
+const drawing = computed(() => props.view.phase === 'setup' && !!props.view.draw);
+const drawComplete = computed(() => drawing.value && props.drawShown >= props.view.draw.cards.length);
+const dealerShown = computed(() => props.view.phase !== 'setup' || drawComplete.value);
+
+const plays = computed(() => {
+   if (drawing.value) {
+      return props.view.draw.cards.slice(0, props.drawShown).map((card, seat) => ({ seat, card }));
+   }
+   return props.shown?.plays ?? props.view.trick;
+});
 
 // Chi sta vincendo la presa (sul tavolo o appena chiusa)
-const leader = computed(() => (props.shown ? props.shown.winner : props.view.winning));
+const leader = computed(() => {
+   if (props.view.phase === 'setup') return drawComplete.value ? props.view.draw.dealer : null; // la carta più alta si illumina
+   return props.shown ? props.shown.winner : props.view.winning;
+});
 
 // Chi ha preso l'ultima presa di questa mano: resta in rilievo finché non ne chiude un'altra
 const lastWinner = computed(() => {
@@ -229,7 +243,10 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                      offline: !isOnline(s.seat),
                   }"
                >
-                  <span v-if="s.seat === view.dealer && view.phase !== 'finished'" class="dealer" title="Dealer"
+                  <span
+                     v-if="s.seat === view.dealer && view.phase !== 'finished' && dealerShown"
+                     class="dealer"
+                     title="Dealer"
                      >D</span
                   >
                   <span v-if="isBot(s.seat)" class="bot-tag" title="Espulso: gioca il computer">bot</span>

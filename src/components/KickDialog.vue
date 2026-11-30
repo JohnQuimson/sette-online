@@ -1,17 +1,25 @@
 <script setup>
 import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
 
-// L'host sceglie chi espellere: un giocatore o uno spettatore. A partita iniziata il posto di un giocatore non si
+// L'host sceglie chi espellere (un giocatore o uno spettatore) e a quale spettatore far vedere le carte di tutti. A partita iniziata il posto di un giocatore non si
 // libera: al suo posto gioca un bot. Uno spettatore espulso non può più rientrare a guardare.
 const props = defineProps({
    players: { type: Array, required: true }, // [{ seat, name, online }]
-   spectators: { type: Array, default: () => [] }, // [{ id, name }]
+   spectators: { type: Array, default: () => [] }, // [{ id, name, cards }]
+   replaceWithBot: { type: Boolean, default: true }, // a mano iniziata un giocatore espulso lo sostituisce un bot
 });
-const emit = defineEmits(['close', 'kick']);
+const emit = defineEmits(['close', 'kick', 'reveal']);
 
 const people = computed(() => [
    ...props.players.map((p) => ({ kind: 'player', key: 'p' + p.seat, name: p.name, online: p.online, seat: p.seat })),
-   ...props.spectators.map((s) => ({ kind: 'spectator', key: 's' + s.id, name: s.name, online: true, id: s.id })),
+   ...props.spectators.map((s) => ({
+      kind: 'spectator',
+      key: 's' + s.id,
+      name: s.name,
+      online: true,
+      id: s.id,
+      cards: s.cards === true,
+   })),
 ]);
 
 const chosen = ref(null); // la persona per cui si chiede conferma
@@ -40,16 +48,48 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
       <div class="backdrop" @click.self="emit('close')">
          <div ref="dialogEl" class="dialog" role="dialog" aria-modal="true" aria-labelledby="kick-title">
             <template v-if="!chosen">
-               <h2 id="kick-title">Chi vuoi espellere?</h2>
-               <p v-if="!people.length" class="muted">Non c’è nessun altro da espellere.</p>
-               <ul v-else class="list">
-                  <li v-for="p in people" :key="p.key">
+               <h2 id="kick-title">Espelli e spettatori</h2>
+               <p v-if="!people.length" class="muted">Non c’è nessun altro.</p>
+               <p v-else-if="spectators.length" class="muted">
+                  Tocca un nome per espellerlo. Con l’occhio fai vedere a uno spettatore le carte di tutti: lo sapranno
+                  anche i giocatori.
+               </p>
+               <ul v-if="people.length" class="list">
+                  <li v-for="p in people" :key="p.key" class="item">
                      <button type="button" class="row" @click="choose(p)">
                         <span class="dot" :class="{ on: p.online }" aria-hidden="true"></span>
                         <span class="name">{{ p.name }}</span>
                         <span class="muted state">{{
                            p.kind === 'spectator' ? 'guarda' : p.online ? 'online' : 'scollegato'
                         }}</span>
+                     </button>
+                     <button
+                        v-if="p.kind === 'spectator'"
+                        type="button"
+                        class="eye"
+                        :class="{ on: p.cards }"
+                        :aria-pressed="p.cards"
+                        :title="p.cards ? 'Smetti di fargli vedere le carte' : 'Fagli vedere le carte di tutti'"
+                        @click="emit('reveal', { spectator: p.id, on: !p.cards })"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <path
+                              d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linejoin="round"
+                           />
+                           <circle cx="12" cy="12" r="3" fill="currentColor" />
+                           <path
+                              v-if="!p.cards"
+                              d="M4 20L20 4"
+                              stroke="currentColor"
+                              stroke-width="2.4"
+                              stroke-linecap="round"
+                           />
+                        </svg>
+                        <span class="sr-only">{{ p.cards ? 'Vede le carte' : 'Non vede le carte' }}</span>
                      </button>
                   </li>
                </ul>
@@ -61,8 +101,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <template v-else>
                <h2 id="kick-title">Espellere {{ chosen.name }}?</h2>
                <p v-if="chosen.kind === 'player'" class="muted">
-                  {{ chosen.name }} esce dalla stanza e non può più rientrare. Per non fermare la partita, al suo posto
-                  giocherà un bot fino alla fine.
+                  {{ chosen.name }} esce dalla stanza e non può più rientrare.
+                  <template v-if="replaceWithBot">
+                     Per non fermare la partita, al suo posto giocherà un bot fino alla fine.
+                  </template>
+                  <template v-else
+                     >Il tavolo ricomincia con chi resta: posti ed estrazione del dealer da rifare.</template
+                  >
                </p>
                <p v-else class="muted">
                   {{ chosen.name }} smette di guardare e non può più rientrare in questa stanza.
@@ -123,7 +168,36 @@ h2 {
    gap: 6px;
 }
 
+.item {
+   display: flex;
+   gap: 6px;
+}
+
+.eye {
+   flex-shrink: 0;
+   width: 52px;
+   display: grid;
+   place-items: center;
+   border: 1px solid var(--c-line);
+   border-radius: 14px;
+   background: var(--c-inset);
+   color: var(--c-muted);
+   cursor: pointer;
+}
+
+.eye.on {
+   background: var(--c-accent);
+   border-color: var(--c-accent);
+   color: var(--c-accent-ink);
+}
+
+.eye:focus-visible {
+   outline: 3px solid var(--c-focus);
+}
+
 .row {
+   flex: 1;
+   min-width: 0;
    width: 100%;
    min-height: 52px;
    display: flex;

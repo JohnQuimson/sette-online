@@ -77,6 +77,54 @@ export function startGame(playerCount, { firstDealer, random = Math.random } = {
    );
 }
 
+// ---------- Il tavolo prima della prima mano ('setup') ----------
+
+// Appena l'host avvia la partita tutti si siedono al tavolo (fase 'setup'): qui l'host può mescolare i posti a sedere
+// e poi estrarre il dealer, che si può ripetere. L'estrazione blocca i posti. Con `beginGame` parte la prima mano.
+
+/** La partita al tavolo, prima di qualsiasi mano: nessuna carta, nessun dealer, nessuna azione dei giocatori. */
+export function setupGame(playerCount) {
+   if (!Number.isInteger(playerCount) || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS) {
+      throw new Error(`Servono da ${MIN_PLAYERS} a ${MAX_PLAYERS} giocatori`);
+   }
+   return {
+      phase: 'setup',
+      playerCount,
+      draw: null, // l'estrazione del dealer: { cards, dealer, key }; key cresce a ogni estrazione
+      drawCount: 0,
+      firstDealer: null,
+      handIndex: 0,
+      cards: HANDS[0],
+      dealer: -1, // finché non si estrae nessuno è dealer
+      trump: null,
+      deckCount: 0,
+      hands: Array.from({ length: playerCount }, () => []),
+      bids: Array(playerCount).fill(null),
+      taken: Array(playerCount).fill(0),
+      trick: [],
+      leader: 0,
+      totals: Array(playerCount).fill(0),
+      history: [],
+      lastHand: null,
+      lastTrick: null,
+      trickCount: 0,
+   };
+}
+
+/** L'host estrae (o ri-estrae) il dealer. Le carte pescate sono pubbliche. */
+export function drawForSetup(state, random = Math.random) {
+   if (state.phase !== 'setup') return { error: 'Il dealer si estrae prima della prima mano.' };
+   const draw = { ...drawDealer(state.playerCount, random), key: state.drawCount + 1 };
+   return { state: { ...state, draw, drawCount: draw.key, dealer: draw.dealer } };
+}
+
+/** Comincia la prima mano dal dealer estratto: lui mescola e dà le carte. */
+export function beginGame(state, random = Math.random) {
+   if (state.phase !== 'setup') return { error: 'La partita è già cominciata.' };
+   if (!state.draw) return { error: 'Prima estrai il dealer.' };
+   return { state: dealHand({ ...state, firstDealer: state.draw.dealer, draw: null }, random) };
+}
+
 /** Prepara la mano `state.handIndex`: mazzo mescolato e carte assegnate, in attesa che il dealer le dia. */
 function dealHand(state, random) {
    const { playerCount, handIndex } = state;
@@ -257,8 +305,10 @@ export function autoAction(state, seat) {
  * Vista per il posto `seat`: tutto ciò che è pubblico al tavolo più le sue carte. Con `seat = -1` è la vista di chi
  * guarda senza giocare: solo ciò che è pubblico.
  * Mai le mani degli altri e mai il resto del mazzo.
+ * Eccezione: uno spettatore autorizzato dall'host (`options.reveal`, solo con `seat = -1`) riceve in `hands` le mani
+ * di tutti. Per tutti gli altri `hands` non c'è.
  */
-export function viewFor(state, seat) {
+export function viewFor(state, seat, options = {}) {
    const turn = currentTurn(state);
    const myTurn = turn === seat;
    // Finché il dealer non ha dato le carte nessuno le vede, nemmeno la briscola
@@ -275,8 +325,8 @@ export function viewFor(state, seat) {
       dealer: state.dealer,
       trump: dealing ? null : state.trump,
       // mazzo intero mentre si mescola, poi solo le carte rimaste dopo aver dato e scoperto la briscola
-      // l'estrazione del dealer si vede finché si dà la prima mano
-      draw: state.draw && state.handIndex === 0 && dealing ? state.draw : null,
+      // l'estrazione del dealer: si vede al tavolo finché la prima mano non comincia
+      draw: state.draw && (state.phase === 'setup' || (state.handIndex === 0 && dealing)) ? state.draw : null,
       // puoi ancora cambiare la tua dichiarazione (il giocatore dopo di te non ha ancora dichiarato)
       canChangeBid: changeableBidder(state) === seat,
       deckCount: dealing ? (state.deckCount ?? 0) + state.playerCount * state.cards + 1 : (state.deckCount ?? 0),
@@ -290,6 +340,8 @@ export function viewFor(state, seat) {
       bids: state.bids,
       taken: state.taken,
       handSizes: state.hands.map((h) => (dealing ? 0 : h.length)),
+      // solo per chi guarda con il permesso dell'host; per tutti gli altri la chiave non esiste proprio
+      ...(seat < 0 && options.reveal === true && !dealing ? { hands: state.hands } : {}),
       trick: state.trick,
       trickNo: state.phase === 'finished' ? null : state.taken.reduce((a, b) => a + b, 0) + 1, // presa in corso (1-based)
       winning: state.trick.length ? trickWinner(state.trick, state.trump.suit) : null, // chi sta vincendo ora

@@ -4,7 +4,17 @@
 import { Server } from 'partyserver';
 import { MIN_PLAYERS, MAX_PLAYERS } from '../shared/cards.js';
 import { S, C, ERRORS, TURN_SECONDS_OPTIONS, MAX_SPECTATORS, cleanName, isValidRoomCode } from '../shared/protocol.js';
-import { startGame, drawDealer, applyAction, viewFor, currentTurn, autoAction, ACTIONS } from '../shared/game.js';
+import {
+   setupGame,
+   drawForSetup,
+   beginGame,
+   applyAction,
+   viewFor,
+   currentTurn,
+   autoAction,
+   ACTIONS,
+} from '../shared/game.js';
+import { shuffle } from '../shared/rules.js';
 
 const STATE_KEY = 'state';
 
@@ -24,13 +34,12 @@ const freshState = () => ({
    phase: 'lobby',
    players: [], // [{ token, name, seat, bot? }] — bot: espulso a partita iniziata, gioca il server
    banned: [], // token espulsi: non possono più entrare in questa stanza
-   draw: null, // il dealer estratto in sala d'attesa: { cards, dealer, n, key }; si azzera se cambiano i giocatori
-   drawCount: 0, // quante estrazioni in questa stanza (il `key` di ognuna, così l'app sa quando animarla)
    game: null, // vedi shared/game.js
    turnSeconds: 0, // secondi per mossa, 0 = nessun limite
    paused: false,
    deadline: null, // quando scade il turno in corso (ms), null se non c'è timer o è in pausa
    pausedRemaining: null, // ms che restavano quando l'host ha messo in pausa
+   cardViewers: [], // token degli spettatori che l'host ha autorizzato a vedere le mani di tutti
    emptySince: null, // da quando non c'è più nessuno collegato (ms): dopo ROOM_TTL_MS la stanza si chiude
 });
 
@@ -87,6 +96,13 @@ export class Room extends Server {
       if (this.state.banned.includes(token)) {
          return this.reject(conn, ERRORS.KICKED, 'Sei stato rimosso da questa stanza.');
       }
+      // una stanza nasce solo con il PIN del creatore: senza giocatori serve il codice riservato dal cancello
+      if (
+         !this.state.players.length &&
+         !(await this.env.Gate.get(this.env.Gate.idFromName('gate')).consume(this.name))
+      ) {
+         return this.reject(conn, ERRORS.NOT_FOUND, 'Questa stanza non esiste. Chiedi il link a chi la crea.');
+      }
       await this.markActive();
 
       let player = this.state.players.find((p) => p.token === token);
@@ -112,7 +128,7 @@ export class Room extends Server {
          }
          player = { token, name, seat: this.state.players.length };
          this.state.players.push(player);
-         this.state.draw = null; // il tavolo è cambiato: si estrae di nuovo
+         this.state.cardViewers = this.state.cardViewers.filter((t) => t !== token); // ora gioca: niente vista sulle mani
       } else if (this.state.phase === 'lobby') {
          player.name = name; // in sala d'attesa si può cambiare nome rientrando
       }
@@ -146,8 +162,10 @@ export class Room extends Server {
       if (!player || !msg || typeof msg !== 'object')
          return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non valido.');
 
-      if (msg.type === C.DRAW) return this.drawForDealer(conn, player);
       if (msg.type === C.START) return this.start(conn, player);
+      if (msg.type === C.DRAW) return this.drawForDealer(conn, player);
+      if (msg.type === C.SHUFFLE_SEATS) return this.shuffleSeats(conn, player);
+      if (msg.type === C.BEGIN) return this.begin(conn, player);
       if (msg.type === C.DEAL) return this.act(conn, player, { type: ACTIONS.DEAL });
       if (msg.type === C.BID) return this.act(conn, player, { type: ACTIONS.BID, value: msg.value });
       if (msg.type === C.PLAY) return this.act(conn, player, { type: ACTIONS.PLAY, card: msg.card });
@@ -156,29 +174,13 @@ export class Room extends Server {
       if (msg.type === C.PAUSE) return this.setPause(conn, player, msg);
       if (msg.type === C.CANCEL) return this.cancel(conn, player);
       if (msg.type === C.KICK) return this.kick(conn, player, msg);
+      if (msg.type === C.SHOW_CARDS) return this.showCards(conn, player, msg);
       return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non previsto.');
    }
 
    // ---------- azioni ----------
 
-   /** L'host estrae (o ri-estrae) il dealer: ognuno pesca una carta, vince la più alta. Lo vedono tutti. */
-   async drawForDealer(conn, player) {
-      if (this.state.phase !== 'lobby') return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è già iniziata.');
-      if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può estrarre.');
-      if (this.state.players.length < MIN_PLAYERS) {
-         return this.deny(conn, ERRORS.NOT_ALLOWED, `Servono almeno ${MIN_PLAYERS} giocatori.`);
-      }
-
-      this.state.drawCount += 1;
-      this.state.draw = {
-         ...drawDealer(this.state.players.length, random),
-         n: this.state.players.length,
-         key: this.state.drawCount,
-      };
-      await this.save();
-      this.broadcastLobby();
-   }
-
+   /** L'host porta tutti al tavolo: prima i posti e il dealer, poi la prima mano. */
    async start(conn, player) {
       if (this.state.phase !== 'lobby') return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è già iniziata.');
       if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può avviare.');
@@ -186,17 +188,64 @@ export class Room extends Server {
          return this.deny(conn, ERRORS.NOT_ALLOWED, `Servono almeno ${MIN_PLAYERS} giocatori.`);
       }
 
-      const draw = this.state.draw;
-      if (!draw || draw.n !== this.state.players.length) {
-         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Prima estrai il dealer.');
-      }
-
-      this.state.game = startGame(this.state.players.length, { random, firstDealer: draw.dealer });
-      this.state.draw = null;
+      this.state.game = setupGame(this.state.players.length);
       this.state.phase = 'playing';
-      await this.arm(DEAL_GRACE_MS); // il dealer estratto mescola
       await this.save();
       this.broadcastLobby();
+      this.broadcastGame();
+   }
+
+   /** Al tavolo prima della prima mano, e solo l'host: altrimenti si avvisa chi ha provato. */
+   canSetup(conn, player) {
+      if (player.seat !== 0) {
+         this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può farlo.');
+         return false;
+      }
+      if (this.state.phase === 'lobby') {
+         this.deny(conn, ERRORS.NOT_ALLOWED, 'Prima avvia la partita.');
+         return false;
+      }
+      if (this.state.game?.phase !== 'setup') {
+         this.deny(conn, ERRORS.NOT_ALLOWED, 'La prima mano è già cominciata.');
+         return false;
+      }
+      return true;
+   }
+
+   /** Estrae (o ri-estrae) il dealer: ognuno pesca una carta scoperta, vince la più alta. Da ora i posti sono bloccati. */
+   async drawForDealer(conn, player) {
+      if (!this.canSetup(conn, player)) return;
+      this.state.game = drawForSetup(this.state.game, random).state;
+      await this.save();
+      this.broadcastGame();
+   }
+
+   /** Cambia i posti a sedere a caso (prima dell'estrazione). L'host resta al suo posto: gli altri si risiedono. */
+   async shuffleSeats(conn, player) {
+      if (!this.canSetup(conn, player)) return;
+      if (this.state.game.draw)
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Dopo l’estrazione i posti non si cambiano.');
+
+      const [host, ...others] = this.state.players;
+      let next = others;
+      // il nuovo ordine deve essere davvero diverso dal precedente
+      for (let i = 0; i < 12 && next.every((p, k) => p === others[k]); i++) next = shuffle(others, random);
+      this.state.players = [host, ...next];
+      this.renumber();
+      await this.save();
+      this.welcomeAll(); // i posti sono cambiati
+      this.broadcastLobby();
+      this.broadcastGame();
+   }
+
+   /** Comincia la prima mano dal dealer estratto: lui mescola e dà le carte. */
+   async begin(conn, player) {
+      if (!this.canSetup(conn, player)) return;
+      const result = beginGame(this.state.game, random);
+      if (result.error) return this.deny(conn, ERRORS.NOT_ALLOWED, result.error);
+      this.state.game = result.state;
+      await this.arm(DEAL_GRACE_MS); // il dealer estratto mescola
+      await this.save();
       this.broadcastGame();
    }
 
@@ -219,7 +268,6 @@ export class Room extends Server {
       this.state.game = null;
       // chi era stato espulso a partita iniziata (e giocava il bot) non torna in sala d'attesa
       this.state.players = this.state.players.filter((p) => !p.bot);
-      this.state.draw = null; // al prossimo avvio si estrae di nuovo
       this.renumber();
       this.state.paused = false;
       this.state.pausedRemaining = null;
@@ -244,13 +292,23 @@ export class Room extends Server {
       if (target.bot) return this.deny(conn, ERRORS.NOT_ALLOWED, `${target.name} è già stato espulso.`);
 
       this.state.banned.push(target.token);
-      const inGame = this.state.phase === 'playing';
+      const atTable = this.state.phase === 'playing' && this.state.game.phase === 'setup'; // ancora nessuna mano
+      const inGame = this.state.phase === 'playing' && !atTable; // a mano iniziata il posto resta e gioca un bot
+      let backToLobby = false;
       if (inGame) {
          target.bot = true;
       } else {
          this.state.players = this.state.players.filter((p) => p !== target);
-         this.state.draw = null; // il tavolo è cambiato: si estrae di nuovo
          this.renumber();
+         if (atTable) {
+            // il tavolo è cambiato: posti ed estrazione ricominciano, se si è ancora abbastanza
+            if (this.state.players.length >= MIN_PLAYERS) this.state.game = setupGame(this.state.players.length);
+            else {
+               this.state.phase = 'lobby';
+               this.state.game = null;
+               backToLobby = true;
+            }
+         }
       }
 
       // l'espulso viene scollegato e, con il token bandito, non rientra
@@ -264,6 +322,7 @@ export class Room extends Server {
       if (inGame && currentTurn(this.state.game) === target.seat) await this.arm();
       await this.save();
       this.welcomeAll();
+      if (backToLobby) this.broadcast(JSON.stringify({ type: S.CANCELLED, by: player.name }));
       this.broadcastLobby();
       this.broadcastGame();
    }
@@ -314,8 +373,8 @@ export class Room extends Server {
       if (player.seat !== 0) {
          return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può fermare il gioco.');
       }
-      if (this.state.phase !== 'playing' || this.state.game.phase === 'finished') {
-         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Non c’è una partita in corso.');
+      if (this.state.phase !== 'playing' || ['finished', 'setup'].includes(this.state.game.phase)) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Non c’è una mano in corso.');
       }
       const paused = msg.paused === true;
       if (paused === this.state.paused) return;
@@ -342,7 +401,7 @@ export class Room extends Server {
     */
    async arm(extraMs = 0, remainingMs = null) {
       const s = this.state;
-      const live = s.phase === 'playing' && s.game && s.game.phase !== 'finished' && !s.paused;
+      const live = s.phase === 'playing' && s.game && !['finished', 'setup'].includes(s.game.phase) && !s.paused;
       if (!live) {
          s.deadline = null;
       } else if (this.isBotTurn()) {
@@ -362,6 +421,7 @@ export class Room extends Server {
       if (!target) return this.deny(conn, ERRORS.BAD_REQUEST, 'Spettatore non trovato.');
       const token = target.state.token;
       if (!this.state.banned.includes(token)) this.state.banned.push(token);
+      this.state.cardViewers = this.state.cardViewers.filter((t) => t !== token);
       for (const c of this.getConnections()) {
          if (c.state?.token !== token) continue;
          this.send(c, { type: S.ERROR, code: ERRORS.KICKED, message: 'Sei stato rimosso dalla stanza.' });
@@ -369,6 +429,24 @@ export class Room extends Server {
       }
       await this.save();
       this.broadcastLobby();
+   }
+
+   /**
+    * L'host fa vedere (o toglie) le mani di tutti a uno spettatore. Di base nessuno spettatore le vede: il permesso è
+    * per persona, vale solo finché la stanza esiste e lo vedono tutti i giocatori (in `lobby.spectators[].cards`).
+    */
+   async showCards(conn, player, msg) {
+      if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può farlo.');
+      const target = [...this.getConnections()].find((c) => c.id === msg.spectator && c.state?.spectator);
+      if (typeof msg.spectator !== 'string' || !target) {
+         return this.deny(conn, ERRORS.BAD_REQUEST, 'Spettatore non trovato.');
+      }
+      const token = target.state.token;
+      const others = this.state.cardViewers.filter((t) => t !== token);
+      this.state.cardViewers = msg.on === true ? [...others, token] : others;
+      await this.save();
+      this.broadcastLobby();
+      this.broadcastGame();
    }
 
    /** Chi sta guardando (una voce per dispositivo, anche con più schede aperte). */
@@ -453,7 +531,9 @@ export class Room extends Server {
       // chi guarda riceve la vista senza posto: solo ciò che è pubblico
       const seat = player ? player.seat : conn.state?.spectator ? -1 : null;
       if (seat === null) return;
-      this.send(conn, { type: S.GAME, view: viewFor(this.state.game, seat), timer: this.timerInfo() });
+      // le mani di tutti le vede solo lo spettatore che l'host ha autorizzato
+      const reveal = seat === -1 && this.state.cardViewers.includes(conn.state.token);
+      this.send(conn, { type: S.GAME, view: viewFor(this.state.game, seat, { reveal }), timer: this.timerInfo() });
    }
 
    /** Stato del timer per l'app: i millisecondi restanti (non un orario), così gli orologi non devono coincidere. */
@@ -483,10 +563,11 @@ export class Room extends Server {
             type: S.LOBBY,
             phase: this.state.phase,
             turnSeconds: this.state.turnSeconds,
-            spectators: this.spectatorList(excludeId).map(({ id, name }) => ({ id, name })),
-            draw: this.state.draw
-               ? { cards: this.state.draw.cards, dealer: this.state.draw.dealer, key: this.state.draw.key }
-               : null,
+            spectators: this.spectatorList(excludeId).map(({ id, name, token }) => ({
+               id,
+               name,
+               cards: this.state.cardViewers.includes(token),
+            })),
             players: this.state.players.map((p) => ({
                seat: p.seat,
                name: p.name,

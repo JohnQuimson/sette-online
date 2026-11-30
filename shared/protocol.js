@@ -8,8 +8,7 @@
 /** Messaggi dal server all'app */
 export const S = {
    WELCOME: 'welcome', // { seat, spectator } — il tuo posto al tavolo (seat null se stai solo guardando)
-   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot }], spectators: [{ id, name }], phase, turnSeconds,
-   //            draw: null | { cards, dealer, key } } — l'estrazione del dealer fatta in sala d'attesa
+   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot }], spectators: [{ id, name, cards }], phase, turnSeconds }
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    ERROR: 'error', // { code, message }
@@ -17,8 +16,10 @@ export const S = {
 
 /** Messaggi dall'app al server */
 export const C = {
-   DRAW: 'draw', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori: estrae (o ri-estrae) il dealer
-   START: 'start', // {} — solo l'host, dopo l'estrazione del dealer: avvia la partita
+   START: 'start', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori: porta tutti al tavolo (fase 'setup')
+   DRAW: 'draw', // {} — solo l'host, al tavolo prima della prima mano: estrae (o ri-estrae) il dealer; da quel momento i posti sono bloccati
+   SHUFFLE_SEATS: 'shuffle_seats', // {} — solo l'host, al tavolo e prima dell'estrazione: mescola i posti a sedere (l'host resta al suo)
+   BEGIN: 'begin', // {} — solo l'host, dopo l'estrazione: comincia la prima mano (il dealer mescola)
    DEAL: 'deal', // {} — il dealer dà le carte (dopo averle mescolate)
    BID: 'bid', // { value } — dichiarazione
    PLAY: 'play', // { card: { suit, value } } — carta giocata
@@ -28,12 +29,14 @@ export const C = {
    CANCEL: 'cancel', // {} — solo l'host: chiude la partita (in corso o finita) e torna alla sala d'attesa
    KICK: 'kick', // { seat } o { spectator: id } — solo l'host: espelle un giocatore o uno spettatore (in sala d'attesa libera il posto; a partita
    //                          iniziata al suo posto gioca un bot)
+   SHOW_CARDS: 'show_cards', // { spectator: id, on: boolean } — solo l'host: uno spettatore vede (o smette di vedere) le mani di tutti
 };
 
 export const ERRORS = {
    ROOM_FULL: 'room_full',
    GAME_STARTED: 'game_started',
    BAD_REQUEST: 'bad_request',
+   NOT_FOUND: 'not_found', // la stanza non esiste (si crea solo con il PIN del creatore)
    NOT_ALLOWED: 'not_allowed', // azione non permessa (fuori turno, carta non valida, …)
    KICKED: 'kicked', // l'host ti ha espulso: la stanza non ti accetta più
 };

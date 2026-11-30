@@ -20,10 +20,13 @@
       "bindings": [
          { "name": "Room", "class_name": "Room" },
          { "name": "Profile", "class_name": "Profile" },
+         // il cancello: solo chi ha il PIN del creatore (segreto CREATE_PIN) può far nascere una stanza
+         { "name": "Gate", "class_name": "Gate" },
       ],
    },
    "migrations": [
       { "tag": "v1", "new_sqlite_classes": ["Room"] },
       { "tag": "v2", "new_sqlite_classes": ["Profile"] },
+      { "tag": "v3", "new_sqlite_classes": ["Gate"] },
    ],
 }

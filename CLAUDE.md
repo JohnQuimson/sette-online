@@ -31,6 +31,7 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
 
 ## Comandi
 
+- Prima volta in locale: serve un file `.dev.vars` con `CREATE_PIN=1234` (il PIN per creare le stanze; non va su git).
 - `npm run dev`: Vite su :5173, che inoltra `/parties` a `wrangler dev` su :8787. Apri più schede per
   simulare più giocatori. Ogni scheda condivide lo stesso token (stesso localStorage); per avere giocatori
   diversi usa finestre in incognito o profili/browser diversi.
@@ -103,16 +104,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    dispositivo si riceve lo stesso token, quindi si rientra allo stesso posto (le stanze non sanno nulla dei profili).
    5 PIN sbagliati bloccano il profilo (1 min, poi raddoppia fino a 1 h). Il PIN non si può recuperare. Lato app:
    [JoinForm.vue](src/components/JoinForm.vue) (Ospite / Accedi / Registrati), [src/lib/profile.js](src/lib/profile.js).
-   **Dealer estratto, cambio dichiarazione, bordo** (30/11): il dealer della prima mano si **estrae in sala d'attesa**:
-   l'host preme "Estrai dealer" (`C.DRAW`, minimo 4 giocatori), il server estrae (`drawDealer` in
-   [shared/game.js](shared/game.js): ognuno pesca una carta dal mazzo mescolato, vince la più alta, a parità il seme: fiori <
-   quadri < cuori < picche) e manda l'estrazione a tutti in `lobby.draw = { cards, dealer, key }`;
-   [DealerDraw.vue](src/components/DealerDraw.vue) gira le carte una a una per tutti (anche per gli spettatori), poi nella lista
-   ogni giocatore ha la sua carta e il dealer il tag. Compaiono "Avvia la partita" e il pulsantino "Estrai di nuovo" (`key`
-   cresce a ogni estrazione, così l'app sa quando animare). `C.START` senza estrazione è rifiutato; l'estrazione si azzera se
-   cambiano i giocatori (nuovo ingresso, espulsione) o se la partita viene annullata. La partita parte con
-   `startGame(..., { firstDealer })`: nessuna estrazione nella partita (`view.draw` resta solo per `startGame` senza
-   `firstDealer`, usato nei test). Chi ha appena dichiarato può **cambiare la dichiarazione** finché il giocatore dopo non ha
+   **Dealer estratto, cambio dichiarazione, bordo** (30/11): il dealer della prima mano si estrae **al tavolo** (vedi
+   "Tavolo prima della partita" sotto; la prima versione lo faceva in sala d'attesa, ora non più). Chi ha appena dichiarato può **cambiare la dichiarazione** finché il giocatore dopo non ha
    dichiarato (`changeableBidder`, `view.canChangeBid`; il dealer non può, la sua chiude le dichiarazioni; un cambio non
    ricarica il tempo di chi deve dichiarare). In alto: "N prese" della mano e, in dichiarazione, "dichiarate X su N".
    Quando tocca a te compare un bordo arancione intorno alla pagina (`.turn-aura`); negli ultimi 5 s resta l'aura rossa e il
@@ -140,6 +133,39 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    (su telefono sopra le dichiarazioni) c'è sempre "Dichiarate N su M"; a chi chiude il giro compare anche "Non puoi
    dire X" (`.bid-total`). Il bordo arancione del "tocca a te" è fisso per tutto il turno; il bagliore interno
    (`.turn-aura::after`) si vede solo all'inizio, una volta. L'aura rossa degli ultimi secondi non è cambiata.
+   **Ingranaggio e carte agli spettatori** (30/11): in alto a destra restano solo due icone, l'**ingranaggio** e (solo
+   l'host, a partita in corso) la **pausa**. Il menu dell'ingranaggio (`menuOpen` in `Game.vue`) ha Suono attivo/disattivato
+   (icona altoparlante/barrato), Schermo intero (solo touch) e, per l'host, Link per guardare, "Espelli e spettatori" e
+   Annulla partita. Su telefono suono e link non sono più in barra. **Carte agli spettatori**: di base chi guarda non vede
+   nessuna mano. L'host, persona per persona (occhio accanto a ogni spettatore in "Espelli e spettatori",
+   [KickDialog.vue](src/components/KickDialog.vue)), può far vedere a uno spettatore le mani di tutti: `C.SHOW_CARDS
+   { spectator: id, on }`, token in `state.cardViewers` (salvato; decade con espulsione o se diventa giocatore).
+   `viewFor(state, -1, { reveal: true })` aggiunge `view.hands` (la chiave non esiste per nessun altro, nemmeno per i
+   giocatori; test in `game.test.js`); `sendGame` la dà solo a chi è in `cardViewers`. Lo sanno tutti: `lobby.spectators[].cards`
+   e l'etichetta con l'occhio "Marco vede le carte" accanto a "Mano N/14". Lo spettatore autorizzato vede
+   [SpectatorHands.vue](src/components/SpectatorHands.vue) sotto il tavolo: le carte di ogni posto, ordinate per seme.
+   **Tavolo prima della partita** (30/11): "Avvia la partita" in sala d'attesa (`C.START`, min 4) porta tutti al tavolo con i
+   giocatori intorno, in una fase della partita a sé, `'setup'` (`setupGame` in [shared/game.js](shared/game.js): nessuna
+   carta, `dealer = -1`). L'host ha due pulsanti, visibili insieme: **Estrai dealer** (`C.DRAW` → `drawForSetup`: ognuno pesca una
+   carta scoperta che sta sul tavolo davanti a lui, vince la più alta, a parità il seme; `view.draw = { cards, dealer, key }`,
+   `key` cresce a ogni estrazione; le carte si girano una a una in `Game.vue`, `drawShown`, e solo alla fine compare la "D" e la
+   carta del dealer si illumina) e **Randomizza posti** (`C.SHUFFLE_SEATS`: il server rimescola i posti 1..n−1, l'host resta
+   al posto 0 perché host = posto 0 in tutto il codice; `welcomeAll` rimanda a ognuno il suo posto). **Dopo l'estrazione i posti
+   sono bloccati** (il server rifiuta `SHUFFLE_SEATS`, il pulsante si disabilita); si può ri-estrarre quante volte si vuole.
+   Appena c'è un'estrazione compare **Inizia la partita** (`C.BEGIN` → `beginGame`: parte la prima mano, il dealer mescola come
+   al solito). Nessun timer né pausa in `setup` (`arm` non parte, `C.PAUSE` rifiutato). Espellere al tavolo non mette un bot:
+   toglie il giocatore e il tavolo ricomincia (posti ed estrazione da rifare); sotto i 4 si torna in sala d'attesa
+   (`S.CANCELLED`). Nessuno può più entrare come giocatore (solo spettatori). Il vecchio `DealerDraw.vue` non c'è più.
+   **Creare una stanza richiede il PIN del creatore** (30/11): `POST /api/rooms { pin }` ([server/index.js](server/index.js)) →
+   Durable Object `Gate` ([server/gate.js](server/gate.js)): confronta con il segreto `CREATE_PIN` del Worker, stesso blocco dei
+   profili (5 errori → 1 minuto, poi raddoppia fino a 1 h) e risponde con un codice stanza casuale valido 15 minuti. La stanza,
+   alla prima connessione (nessun giocatore ancora), chiama `gate.consume(codice)`: senza codice riservato risponde
+   `ERRORS.NOT_FOUND` ("Questa stanza non esiste") e non nasce. Chi entra in una stanza già nata non ha bisogno del PIN, né
+   come giocatore né come spettatore. Una stanza scaduta (6 ore vuota) non si ricrea dal vecchio link. App: `Home.vue` mostra il
+   campo "PIN del creatore" al tocco di "Crea stanza" ([src/lib/rooms.js](src/lib/rooms.js)); [Room.vue](src/views/Room.vue)
+   ha il pannello "Questa stanza non esiste". **Configurazione**: in locale il PIN sta in `.dev.vars` (`CREATE_PIN=1234`, il
+   file è in `.gitignore`); sul Worker pubblicato si imposta **una sola volta** con `npx wrangler secret put CREATE_PIN` (resta
+   tra un deploy e l'altro). Senza segreto nessuno può creare stanze (`not_configured`, 503). Migrazione `v3` per la classe `Gate`.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

@@ -3,6 +3,9 @@ import { HANDS } from './cards.js';
 import {
    startGame as startGameDrawn,
    drawDealer,
+   setupGame,
+   drawForSetup,
+   beginGame,
    cardStrength,
    changeableBidder,
    applyAction,
@@ -597,11 +600,94 @@ describe('vista dello spettatore', () => {
       expect(v.seat).toBe(2);
    });
 
+   it('senza permesso `hands` non esiste nella vista, nemmeno per chi gioca', () => {
+      const s = everyoneBids(dealt(4, seeded(64)));
+      expect(viewFor(s, -1).hands).toBeUndefined();
+      expect(viewFor(s, -1, { reveal: false }).hands).toBeUndefined();
+      expect(viewFor(s, 1).hands).toBeUndefined();
+      expect(viewFor(s, 1, { reveal: true }).hands).toBeUndefined(); // il permesso vale solo per chi guarda
+   });
+
+   it('con il permesso dell’host lo spettatore vede le mani di tutti, ma non durante la mescolata', () => {
+      const s = everyoneBids(dealt(4, seeded(65)));
+      const v = viewFor(s, -1, { reveal: true });
+      expect(v.hands).toEqual(s.hands);
+      expect(v.hand).toEqual([]); // non è la sua mano: lo spettatore non gioca
+      const shuffling = startGame(4, { random: seeded(66) });
+      expect(viewFor(shuffling, -1, { reveal: true }).hands).toBeUndefined();
+   });
+
    it('durante la mescolata nemmeno lo spettatore vede carte o briscola', () => {
       const s = startGame(4, { random: seeded(63) });
       const v = viewFor(s, -1);
       expect(v.trump).toBeNull();
       expect(v.hand).toEqual([]);
       expect(v.handSizes).toEqual([0, 0, 0, 0]);
+   });
+});
+
+describe('il tavolo prima della prima mano', () => {
+   it('si parte da un tavolo vuoto: niente carte, niente dealer, nessuna azione', () => {
+      const s = setupGame(5);
+      expect(s.phase).toBe('setup');
+      const v = viewFor(s, 2);
+      expect(v.phase).toBe('setup');
+      expect(v.dealer).toBe(-1);
+      expect(v.draw).toBeNull();
+      expect(v.hand).toEqual([]);
+      expect(v.trump).toBeNull();
+      expect(v.handSizes).toEqual([0, 0, 0, 0, 0]);
+      expect(currentTurn(s)).toBeNull();
+      expect(applyAction(s, 0, { type: ACTIONS.DEAL }).error).toBeDefined();
+      expect(() => setupGame(3)).toThrow();
+      expect(() => setupGame(8)).toThrow();
+   });
+
+   it("l'estrazione dà a ognuno una carta diversa e il dealer è chi ha la più alta", () => {
+      const { state } = drawForSetup(setupGame(6), seeded(70));
+      expect(state.draw.cards).toHaveLength(6);
+      const keys = state.draw.cards.map((c) => c.suit + c.value);
+      expect(new Set(keys).size).toBe(6);
+      const best = Math.max(...state.draw.cards.map(cardStrength));
+      expect(cardStrength(state.draw.cards[state.draw.dealer])).toBe(best);
+      expect(state.dealer).toBe(state.draw.dealer);
+      expect(viewFor(state, 0).draw).toEqual(state.draw); // pubblica: la vedono tutti
+      expect(viewFor(state, -1).draw).toEqual(state.draw); // anche chi guarda
+   });
+
+   it('si può estrarre di nuovo: key cresce e il dealer può cambiare', () => {
+      let s = setupGame(4);
+      const dealers = new Set();
+      const random = seeded(71);
+      for (let i = 1; i <= 12; i++) {
+         s = drawForSetup(s, random).state;
+         expect(s.draw.key).toBe(i);
+         dealers.add(s.draw.dealer);
+      }
+      expect(dealers.size).toBeGreaterThan(1);
+   });
+
+   it("senza estrazione non si comincia; con l'estrazione la prima mano parte dal dealer estratto", () => {
+      const s = setupGame(4);
+      expect(beginGame(s, seeded(72)).error).toMatch(/estrai/);
+      const drawn = drawForSetup(s, seeded(73)).state;
+      const { state } = beginGame(drawn, seeded(74));
+      expect(state.phase).toBe('dealing');
+      expect(state.dealer).toBe(drawn.draw.dealer);
+      expect(state.handIndex).toBe(0);
+      expect(state.hands.every((h) => h.length === 7)).toBe(true);
+      expect(currentTurn(state)).toBe(drawn.draw.dealer); // tocca al dealer mescolare e dare
+      expect(viewFor(state, 0).draw).toBeNull(); // l'estrazione finisce con l'inizio della mano
+   });
+
+   it('estrarre o cominciare a mano iniziata è rifiutato', () => {
+      const started = beginGame(drawForSetup(setupGame(4), seeded(75)).state, seeded(76)).state;
+      expect(drawForSetup(started, seeded(77)).error).toBeDefined();
+      expect(beginGame(started, seeded(78)).error).toBeDefined();
+   });
+
+   it("al tavolo non si vede nessuna mano nemmeno con il permesso dell'host", () => {
+      const v = viewFor(setupGame(4), -1, { reveal: true });
+      expect(v.hands).toEqual([[], [], [], []]);
    });
 });

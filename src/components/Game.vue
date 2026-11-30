@@ -9,6 +9,7 @@ import TimerSelect from './TimerSelect.vue';
 import HandSummary from './HandSummary.vue';
 import FinalResults from './FinalResults.vue';
 import KickDialog from './KickDialog.vue';
+import SpectatorHands from './SpectatorHands.vue';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
 // Tre disposizioni (vedi gli stili in fondo):
@@ -23,9 +24,23 @@ const props = defineProps({
    timer: { type: Object, required: true }, // { seconds, paused, remainingMs } dal server
    timerAt: { type: Number, required: true }, // quando è arrivato `timer` (Date.now() locale)
    isHost: { type: Boolean, default: false },
-   spectators: { type: Array, default: () => [] }, // chi sta guardando: [{ id, name }]
+   spectators: { type: Array, default: () => [] }, // chi sta guardando: [{ id, name, cards }]
 });
-const emit = defineEmits(['deal', 'bid', 'play', 'collect', 'pause', 'settings', 'cancel', 'kick', 'share-spectator']);
+const emit = defineEmits([
+   'deal',
+   'bid',
+   'play',
+   'collect',
+   'pause',
+   'settings',
+   'cancel',
+   'kick',
+   'reveal',
+   'share-spectator',
+   'draw',
+   'shuffle-seats',
+   'begin',
+]);
 
 // Tempi delle animazioni (ms)
 const COLLECT_READY_MS = 1200; // a presa completa, il tempo per capire chi ha preso prima del pulsante "Raccogli"
@@ -41,6 +56,7 @@ const playingPhase = computed(() => props.view.phase === 'playing');
 const dealingPhase = computed(() => props.view.phase === 'dealing');
 const collectingPhase = computed(() => props.view.phase === 'collecting');
 const finished = computed(() => props.view.phase === 'finished');
+const setupPhase = computed(() => props.view.phase === 'setup'); // al tavolo, prima della prima mano
 const spectating = computed(() => props.view.spectator === true); // sto guardando senza giocare
 const paused = computed(() => props.timer.paused);
 const seats = computed(() => Array.from({ length: props.view.playerCount }, (_, i) => i));
@@ -102,7 +118,15 @@ watch(
 // ---------- espellere un giocatore (solo l'host) ----------
 
 const kickOpen = ref(false);
+const menuOpen = ref(false); // il menu dell'ingranaggio
 const infoOpen = ref(false); // su telefono: la finestra con i dati non rilevanti (icona ⓘ)
+// gli spettatori che l'host ha autorizzato a vedere le mani di tutti: lo sa ogni giocatore
+const viewers = computed(() => props.spectators.filter((w) => w.cards));
+const viewersText = computed(() =>
+   viewers.value.length === 1
+      ? `${viewers.value[0].name} vede le carte`
+      : `${viewers.value.length} spettatori vedono le carte`,
+);
 const kickable = computed(() => props.players.filter((p) => !p.host && !p.bot && p.seat !== props.view.seat));
 // `target`: { seat } di un giocatore oppure { spectator: id } di chi guarda
 function doKick(target) {
@@ -163,6 +187,37 @@ watch(
    },
 );
 
+// ---------- al tavolo: l'estrazione del dealer, carte girate una a una davanti ai giocatori ----------
+
+const DRAW_STEP_MS = 650;
+const drawShown = ref(props.view.draw ? props.view.draw.cards.length : 0); // chi arriva dopo trova già le carte girate
+let drawKey = props.view.draw?.key ?? null;
+let drawTimer = null;
+watch(
+   () => props.view.draw?.key ?? null,
+   (key) => {
+      clearInterval(drawTimer);
+      if (key === null) {
+         drawShown.value = 0;
+         drawKey = null;
+         return;
+      }
+      if (key === drawKey) return;
+      drawKey = key;
+      drawShown.value = 0;
+      drawTimer = setInterval(() => {
+         drawShown.value += 1;
+         sound.place();
+         if (drawShown.value >= props.view.draw.cards.length) {
+            clearInterval(drawTimer);
+            if (props.view.draw.dealer === props.view.seat) sound.yourTurn(); // tocca a te dare le carte
+         }
+      }, DRAW_STEP_MS);
+   },
+);
+const drawDone = computed(() => !!props.view.draw && drawShown.value >= props.view.draw.cards.length);
+const drawBusy = computed(() => !!props.view.draw && !drawDone.value); // le carte si stanno ancora girando
+
 // ---------- il dealer mescola, poi dà le carte ----------
 
 const shuffling = ref(false);
@@ -203,6 +258,12 @@ watch(
       }, total + 200);
    },
 );
+
+// una voce del menu fa la sua cosa e chiude il menu
+function pick(action) {
+   menuOpen.value = false;
+   action();
+}
 
 const soundOn = ref(!sound.muted);
 function toggleSound() {
@@ -288,6 +349,10 @@ const myTurnBorder = computed(
 const turnText = computed(() => {
    if (finished.value) return 'Partita finita';
    if (paused.value) return 'In pausa';
+   if (setupPhase.value) {
+      if (!props.view.draw) return props.isHost ? 'Posti e dealer' : `${nameOf(0)} prepara il tavolo`;
+      return drawDone.value ? `Il dealer è ${dealerName.value}` : 'Si estrae il dealer…';
+   }
    if (dealingPhase.value) return myTurn.value ? 'Dai le carte' : `Dà le carte ${dealerName.value}`;
    if (collectingPhase.value)
       return myTurn.value ? 'Raccogli le carte' : `${nameOf(props.view.turn)} raccoglie le carte`;
@@ -299,7 +364,7 @@ const turnText = computed(() => {
 const declaredTotal = computed(() => props.view.bids.reduce((sum, b) => sum + (b ?? 0), 0));
 
 const stepText = computed(() => {
-   if (finished.value) return '';
+   if (finished.value || setupPhase.value) return '';
    if (dealingPhase.value) return 'si mescola';
    return bidding.value
       ? `dichiarate ${declaredTotal.value} su ${props.view.cards}`
@@ -398,7 +463,8 @@ function closeBoard() {
 
 function onKey(event) {
    if (event.key !== 'Escape') return;
-   if (infoOpen.value) infoOpen.value = false;
+   if (menuOpen.value) menuOpen.value = false;
+   else if (infoOpen.value) infoOpen.value = false;
    else if (confirmCancel.value) confirmCancel.value = false;
    else if (boardOpen.value) closeBoard();
 }
@@ -421,6 +487,7 @@ onBeforeUnmount(() => {
    clearTimeout(bidsTimer);
    clearTimeout(shuffleTimer);
    clearTimeout(dealTimer);
+   clearInterval(drawTimer);
    clearTimeout(yourTurnTimer);
    window.removeEventListener('keydown', onKey);
    document.removeEventListener('fullscreenchange', onFullscreenChange);
@@ -436,7 +503,7 @@ onBeforeUnmount(() => {
             <span class="hand-no">Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }}/{{ view.handsTotal }}</span>
             <!-- su telefono questi dati stanno nell'icona ⓘ -->
             <span class="extra extra-group">
-               <template v-if="!finished">
+               <template v-if="!finished && !setupPhase">
                   <span class="sep">·</span>
                   <span :title="`${view.cards} carte a testa, quindi ${view.cards} prese in palio`"
                      >{{ view.cards }} {{ view.cards === 1 ? 'presa' : 'prese' }}</span
@@ -454,6 +521,26 @@ onBeforeUnmount(() => {
                >
             </span>
             <span v-if="spectating" class="watch-tag">Stai guardando</span>
+            <button
+               v-if="viewers.length"
+               type="button"
+               class="eye-tag"
+               :title="viewersText"
+               :aria-label="viewersText"
+               @click="infoOpen = true"
+            >
+               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                  <path
+                     d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2.2"
+                     stroke-linejoin="round"
+                  />
+                  <circle cx="12" cy="12" r="3" fill="currentColor" />
+               </svg>
+               <span class="eye-names">{{ viewersText }}</span>
+            </button>
             <button type="button" class="info-btn" aria-label="Informazioni sulla partita" @click="infoOpen = true">
                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                   <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
@@ -485,27 +572,6 @@ onBeforeUnmount(() => {
                :class="{ low: secondsLeft <= HURRY_SECONDS }"
                >{{ clock }}</span
             >
-            <button
-               type="button"
-               class="top-btn sound-top"
-               :aria-label="soundOn ? 'Disattiva il suono' : 'Attiva il suono'"
-               @click="toggleSound"
-            >
-               <svg v-if="soundOn" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" />
-                  <path
-                     d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"
-                     fill="none"
-                     stroke="currentColor"
-                     stroke-width="2"
-                     stroke-linecap="round"
-                  />
-               </svg>
-               <svg v-else viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" />
-                  <path d="M16 9.5l5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-               </svg>
-            </button>
          </div>
 
          <div
@@ -528,17 +594,143 @@ onBeforeUnmount(() => {
          </div>
 
          <div class="tools">
-            <button type="button" class="link" @click="toggleSound">{{ soundOn ? 'Suono' : 'Muto' }}</button>
-            <button v-if="canFullscreen" type="button" class="link" @click="toggleFullscreen">
-               {{ isFullscreen ? 'Esci da schermo intero' : 'Schermo intero' }}
-            </button>
-            <button v-if="isHost && !finished && !paused" type="button" class="link" @click="emit('pause', true)">
-               Pausa
-            </button>
-            <button v-if="isHost" type="button" class="link" @click="emit('share-spectator')">Link per guardare</button>
-            <button v-if="isHost && !finished" type="button" class="link" @click="kickOpen = true">Espelli</button>
-            <button v-if="isHost && !finished" type="button" class="link danger" @click="askCancel">
-               Annulla partita
+            <div class="menu-wrap">
+               <button
+                  type="button"
+                  class="tool-btn"
+                  :class="{ on: menuOpen }"
+                  aria-haspopup="menu"
+                  :aria-expanded="menuOpen"
+                  aria-label="Impostazioni"
+                  @click="menuOpen = !menuOpen"
+               >
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                     <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2" />
+                     <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2" />
+                     <path
+                        d="M19.6 12h2.6M17.37 17.37l1.84 1.84M12 19.6v2.6M6.63 17.37l-1.84 1.84M4.4 12H1.8M6.63 6.63L4.79 4.79M12 4.4V1.8M17.37 6.63l1.84-1.84"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="3"
+                        stroke-linecap="round"
+                     />
+                  </svg>
+               </button>
+
+               <template v-if="menuOpen">
+                  <div class="menu-backdrop" @click="menuOpen = false"></div>
+                  <div class="menu" role="menu" aria-label="Impostazioni">
+                     <button type="button" role="menuitem" class="menu-item" @click="toggleSound">
+                        <svg v-if="soundOn" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" />
+                           <path
+                              d="M15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                           />
+                        </svg>
+                        <svg v-else viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" />
+                           <path
+                              d="M16 9.5l5 5M21 9.5l-5 5"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                           />
+                        </svg>
+                        <span>{{ soundOn ? 'Suono attivo' : 'Suono disattivato' }}</span>
+                     </button>
+                     <button
+                        v-if="canFullscreen"
+                        type="button"
+                        role="menuitem"
+                        class="menu-item"
+                        @click="pick(toggleFullscreen)"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <path
+                              d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                           />
+                        </svg>
+                        <span>{{ isFullscreen ? 'Esci da schermo intero' : 'Schermo intero' }}</span>
+                     </button>
+                     <template v-if="isHost">
+                        <button
+                           type="button"
+                           role="menuitem"
+                           class="menu-item"
+                           @click="pick(() => emit('share-spectator'))"
+                        >
+                           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                              <path
+                                 d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="2"
+                                 stroke-linecap="round"
+                              />
+                           </svg>
+                           <span>Link per guardare</span>
+                        </button>
+                        <button
+                           v-if="!finished"
+                           type="button"
+                           role="menuitem"
+                           class="menu-item"
+                           @click="pick(() => (kickOpen = true))"
+                        >
+                           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                              <circle cx="10" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="2" />
+                              <path
+                                 d="M3.5 20a6.5 6.5 0 0113 0M17 9l5 5M22 9l-5 5"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="2"
+                                 stroke-linecap="round"
+                              />
+                           </svg>
+                           <span>Espelli e spettatori</span>
+                        </button>
+                        <button
+                           v-if="!finished"
+                           type="button"
+                           role="menuitem"
+                           class="menu-item danger"
+                           @click="pick(askCancel)"
+                        >
+                           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                              <path
+                                 d="M6 6l12 12M18 6L6 18"
+                                 stroke="currentColor"
+                                 stroke-width="2.4"
+                                 stroke-linecap="round"
+                              />
+                           </svg>
+                           <span>Annulla partita</span>
+                        </button>
+                     </template>
+                  </div>
+               </template>
+            </div>
+
+            <button
+               v-if="isHost && !finished && !paused && !setupPhase"
+               type="button"
+               class="tool-btn"
+               aria-label="Metti in pausa"
+               title="Pausa"
+               @click="emit('pause', true)"
+            >
+               <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" />
+               </svg>
             </button>
          </div>
       </header>
@@ -555,6 +747,7 @@ onBeforeUnmount(() => {
             :deal-anim="dealAnim"
             :reveal-delay-ms="revealDelay"
             :time-fraction="paused ? null : timeFraction"
+            :draw-shown="drawShown"
          >
             <div v-if="paused" class="overlay" role="status">
                <p class="overlay-title">Partita in pausa</p>
@@ -603,8 +796,10 @@ onBeforeUnmount(() => {
             v-if="kickOpen"
             :players="kickable"
             :spectators="spectators"
+            :replace-with-bot="!setupPhase"
             @close="kickOpen = false"
             @kick="doKick"
+            @reveal="emit('reveal', $event)"
          />
 
          <!-- La carta più bassa del mazzo, che cambia con il numero di giocatori -->
@@ -622,7 +817,7 @@ onBeforeUnmount(() => {
                   <dd class="room-code">{{ code }}</dd>
                   <dt>Mano</dt>
                   <dd>{{ Math.min(view.handIndex + 1, view.handsTotal) }} di {{ view.handsTotal }}</dd>
-                  <template v-if="!finished">
+                  <template v-if="!finished && !setupPhase">
                      <dt>Prese in palio</dt>
                      <dd>{{ view.cards }}</dd>
                   </template>
@@ -632,7 +827,11 @@ onBeforeUnmount(() => {
                   <dd>{{ view.playerCount }}</dd>
                   <template v-if="spectators.length">
                      <dt>A guardare</dt>
-                     <dd>{{ spectators.map((s) => s.name).join(', ') }}</dd>
+                     <dd>{{ spectators.map((w) => w.name).join(', ') }}</dd>
+                  </template>
+                  <template v-if="viewers.length">
+                     <dt>Vedono le carte</dt>
+                     <dd>{{ viewers.map((w) => w.name).join(', ') }}</dd>
                   </template>
                   <template v-if="stepText">
                      <dt>Adesso</dt>
@@ -679,7 +878,36 @@ onBeforeUnmount(() => {
             <!-- Chi guarda non ha azioni -->
             <div v-if="spectating" class="mine-box watching">
                <span class="mine-label">Stai guardando</span>
-               <span class="muted">Non vedi le carte di nessuno</span>
+               <span class="muted">{{ view.hands ? 'Vedi le carte di tutti' : 'Non vedi le carte di nessuno' }}</span>
+            </div>
+
+            <!-- Prima della prima mano: l'host sceglie i posti e il dealer -->
+            <div v-else-if="setupPhase" class="setup-box" role="group" aria-label="Prima della partita">
+               <template v-if="isHost">
+                  <button
+                     type="button"
+                     class="btn btn-lg wide-btn"
+                     :class="{ 'btn-primary': !view.draw }"
+                     :disabled="drawBusy"
+                     @click="emit('draw')"
+                  >
+                     Estrai dealer
+                  </button>
+                  <button
+                     type="button"
+                     class="btn wide-btn"
+                     :disabled="!!view.draw"
+                     :title="view.draw ? 'Dopo l’estrazione i posti non si cambiano' : ''"
+                     @click="emit('shuffle-seats')"
+                  >
+                     Randomizza posti
+                  </button>
+                  <button v-if="drawDone" type="button" class="btn btn-primary btn-lg wide-btn" @click="emit('begin')">
+                     Inizia la partita
+                  </button>
+                  <p v-if="view.draw" class="muted hint">I posti sono bloccati. Se vuoi, estrai di nuovo il dealer.</p>
+               </template>
+               <p v-else class="muted hint">{{ nameOf(0) }} sceglie i posti e il dealer.</p>
             </div>
 
             <!-- Presa completa: chi ha vinto la raccoglie -->
@@ -756,8 +984,9 @@ onBeforeUnmount(() => {
       </aside>
 
       <!-- La mia mano: un tocco gioca, trascinando si riordina -->
+      <SpectatorHands v-if="view.hands" class="hand-slot spec-hands" :view="view" :players="players" />
       <Hand
-         v-if="view.hand.length"
+         v-else-if="view.hand.length"
          class="hand-slot"
          :class="{ concealed: dealing }"
          :cards="view.hand"
@@ -971,13 +1200,116 @@ onBeforeUnmount(() => {
    display: flex;
    align-items: center;
    justify-content: flex-end;
-   gap: 14px;
+   gap: 8px;
 }
 
-.tools .link {
-   font-size: 0.9rem;
-   font-weight: 500;
-   min-height: 44px;
+/* ingranaggio e pausa: pulsanti rotondi (icona sola) */
+.tool-btn {
+   display: inline-grid;
+   place-items: center;
+   width: 44px;
+   height: 44px;
+   padding: 0;
+   border-radius: 50%;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface-2);
+   color: var(--c-text);
+   cursor: pointer;
+}
+
+.tool-btn:hover,
+.tool-btn.on {
+   background: var(--c-hover);
+}
+
+.tool-btn:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+/* il menu dell'ingranaggio */
+.menu-wrap {
+   position: relative;
+}
+
+.menu-backdrop {
+   position: fixed;
+   inset: 0;
+   z-index: 1590;
+}
+
+.menu {
+   position: absolute;
+   top: calc(100% + 8px);
+   right: 0;
+   z-index: 1600;
+   display: flex;
+   flex-direction: column;
+   gap: 2px;
+   width: max-content;
+   min-width: 230px;
+   max-width: calc(100vw - 16px);
+   padding: 6px;
+   border-radius: 16px;
+   background: var(--c-surface);
+   border: 1px solid var(--c-line-strong);
+   box-shadow: var(--c-shadow);
+}
+
+.menu-item {
+   display: flex;
+   align-items: center;
+   gap: 12px;
+   min-height: 48px;
+   padding: 0 14px;
+   border: 0;
+   border-radius: 12px;
+   background: none;
+   color: var(--c-text);
+   font: inherit;
+   font-size: 1rem;
+   text-align: left;
+   cursor: pointer;
+}
+
+.menu-item svg {
+   flex-shrink: 0;
+   color: var(--c-muted);
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+   background: var(--c-hover);
+   outline: none;
+}
+
+.menu-item.danger {
+   margin-top: 4px;
+   color: var(--c-danger);
+}
+
+.menu-item.danger svg {
+   color: var(--c-danger);
+}
+
+/* chi vede le carte di tutti: lo sanno tutti i giocatori */
+.eye-tag {
+   display: inline-flex;
+   align-items: center;
+   gap: 5px;
+   padding: 2px 9px;
+   border-radius: 999px;
+   border: 1px solid var(--c-accent-line);
+   background: var(--c-accent-bg);
+   color: var(--c-accent);
+   font: inherit;
+   font-size: 0.8rem;
+   font-weight: 600;
+   cursor: pointer;
+}
+
+.spec-hands {
+   max-height: 34dvh;
 }
 
 /* Il tempo rimasto sta accanto al turno, in una pastiglia ben visibile */
@@ -1004,15 +1336,6 @@ onBeforeUnmount(() => {
    50% {
       transform: scale(1.12);
    }
-}
-
-.tools .danger {
-   color: var(--c-danger);
-   text-decoration-color: var(--c-danger-line);
-}
-
-.tools .danger:hover {
-   color: #ff9d9d;
 }
 
 /* ---------- Carta più bassa, in alto a sinistra del tavolo ---------- */
@@ -1147,6 +1470,12 @@ onBeforeUnmount(() => {
 
 /* ---------- Totale delle dichiarazioni, sotto il tabellone ---------- */
 
+.setup-box {
+   display: flex;
+   flex-direction: column;
+   gap: 8px;
+}
+
 .bid-total {
    margin: 0;
    display: flex;
@@ -1201,10 +1530,9 @@ onBeforeUnmount(() => {
    color: var(--c-accent);
 }
 
-/* Telefono: niente scritta del turno (lo dicono bordo e riquadro), tabellone e suono diventano icone in alto */
+/* Telefono: niente scritta del turno (lo dicono bordo e riquadro); tabellone, ingranaggio e pausa sono icone in alto */
 @media (max-width: 599px), (max-height: 540px) {
    .turn-line,
-   .tools > .link:first-child,
    .dock > .board-btn {
       display: none;
    }
@@ -1215,11 +1543,17 @@ onBeforeUnmount(() => {
       height: 32px;
    }
 
+   .tool-btn {
+      width: 34px;
+      height: 34px;
+   }
+
    .top-btn {
       display: inline-grid;
    }
 
    .info {
+      align-items: center;
       gap: 4px;
    }
 
@@ -1228,13 +1562,12 @@ onBeforeUnmount(() => {
       font-size: 1rem;
    }
 
-   .sound-top {
-      margin-left: auto;
+   .eye-names {
+      display: none;
    }
 
-   .info {
-      align-items: center;
-      width: 100%;
+   .eye-tag {
+      padding: 2px 7px;
    }
 
    .bid-total {
@@ -1816,10 +2149,10 @@ onBeforeUnmount(() => {
       grid-template-areas: 'bar' 'table' 'dock' 'hand';
    }
 
-   /* una riga per cosa: informazioni, link, turno con il tempo */
+   /* informazioni a sinistra e ingranaggio/pausa a destra, poi (solo tablet) il turno */
    .bar {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: 'info' 'tools' 'turn';
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: 'info tools' 'turn turn';
       row-gap: 0;
    }
 
@@ -1829,13 +2162,6 @@ onBeforeUnmount(() => {
 
    .tools {
       grid-area: tools;
-      justify-content: flex-start;
-      flex-wrap: wrap;
-      gap: 0 14px;
-   }
-
-   .tools .link {
-      min-height: 36px;
    }
 
    .turn-line {
@@ -1920,9 +2246,10 @@ onBeforeUnmount(() => {
    /* la barra diventa la testa della colonna destra: info, turno (può andare a capo), tempo e link */
    .bar {
       display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 2px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px 6px;
       min-height: 0;
       padding: 2px 0 6px;
    }
@@ -1948,15 +2275,8 @@ onBeforeUnmount(() => {
    }
 
    .tools {
-      justify-content: flex-start;
-      flex-wrap: wrap;
-      gap: 0 12px;
-   }
-
-   .tools .link {
-      min-height: 32px;
-      padding: 4px 0;
-      font-size: 0.8rem;
+      margin-left: auto;
+      gap: 6px;
    }
 
    .clock {
