@@ -1,8 +1,21 @@
 // Chi sei su questo dispositivo: un token segreto (per rientrare al tuo posto) e l'ultimo nome usato.
 // Niente account: basta il link della stanza.
 
-const TOKEN_KEY = 'sette-token';
-const NAME_KEY = 'sette-name';
+// Per provare da solo con più schede: apri il sito con ?g=1, ?g=2, … e ogni scheda diventa un giocatore diverso
+// (token e nome separati). Il numero resta per quella scheda anche cambiando pagina o ricaricando.
+function testSlot() {
+   try {
+      const fromUrl = new URLSearchParams(location.search).get('g');
+      if (/^\d{1,2}$/.test(fromUrl ?? '')) sessionStorage.setItem('sette-slot', fromUrl);
+      return sessionStorage.getItem('sette-slot');
+   } catch {
+      return null;
+   }
+}
+
+const slot = testSlot();
+const TOKEN_KEY = slot ? `sette-token-g${slot}` : 'sette-token';
+const NAME_KEY = slot ? `sette-name-g${slot}` : 'sette-name';
 
 function read(key) {
    try {
