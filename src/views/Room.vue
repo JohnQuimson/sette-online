@@ -1,11 +1,12 @@
 <script setup>
 import { ref, computed, onBeforeUnmount } from 'vue';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
-import { S, C, cleanName, MAX_NAME_LENGTH } from '@shared/protocol.js';
+import { S, C, ERRORS, cleanName } from '@shared/protocol.js';
 import Game from '@/components/Game.vue';
 import TimerSelect from '@/components/TimerSelect.vue';
+import JoinForm from '@/components/JoinForm.vue';
 import { connectRoom } from '@/lib/room.js';
-import { getSavedName, saveName } from '@/lib/identity.js';
+import { getSavedName, saveName, isProfile, logout } from '@/lib/identity.js';
 
 const props = defineProps({ code: { type: String, required: true } });
 
@@ -21,6 +22,9 @@ const turnSeconds = ref(0); // impostazione scelta dall'host (vale anche in sala
 const error = ref(null);
 const notice = ref(null); // avviso in sala d'attesa, es. "Anna ha annullato la partita"
 const copied = ref(false);
+const kicked = ref(false); // l'host ti ha espulso da questa stanza
+const confirmKick = ref(null); // posto del giocatore che l'host sta per espellere (sala d'attesa)
+const profileName = isProfile() ? getSavedName() : '';
 
 let socket = null;
 
@@ -50,7 +54,8 @@ function handleMessage(msg) {
       timer.value = { seconds: turnSeconds.value, paused: false, remainingMs: null };
       notice.value = isHost.value ? 'Hai annullato la partita.' : `${msg.by} ha annullato la partita.`;
    } else if (msg.type === S.ERROR) {
-      error.value = msg.message;
+      if (msg.code === ERRORS.KICKED) kicked.value = true;
+      else error.value = msg.message;
    }
 }
 
@@ -64,11 +69,15 @@ const setPause = (paused) => send({ type: C.PAUSE, paused });
 const deal = () => send({ type: C.DEAL });
 const collect = () => send({ type: C.COLLECT });
 const cancelGame = () => send({ type: C.CANCEL });
+const kickPlayer = (seat) => {
+   confirmKick.value = null;
+   send({ type: C.KICK, seat });
+};
 const bid = (value) => send({ type: C.BID, value });
 const playCard = (card) => send({ type: C.PLAY, card: { suit: card.suit, value: card.value } });
 
-function join() {
-   const name = cleanName(nameInput.value);
+function join(chosen) {
+   const name = cleanName(chosen);
    if (!name) return;
    saveName(name);
    joined.value = true;
@@ -84,7 +93,7 @@ function join() {
 }
 
 // Se il nome c'è già (stesso dispositivo), si entra subito
-if (cleanName(nameInput.value)) join();
+if (cleanName(nameInput.value)) join(nameInput.value);
 
 async function share() {
    if (navigator.share) {
@@ -104,6 +113,13 @@ async function share() {
    }
 }
 
+// Esce dal profilo: il dispositivo torna a chiedere chi sei
+function leaveProfile() {
+   socket?.close();
+   logout();
+   location.reload();
+}
+
 onBeforeUnmount(() => socket?.close());
 </script>
 
@@ -114,27 +130,25 @@ onBeforeUnmount(() => socket?.close());
             <p class="muted eyebrow">Stanza</p>
             <h1 class="code">{{ code }}</h1>
          </div>
+         <p v-if="joined && profileName" class="profile-line muted">
+            Profilo: <b>{{ profileName }}</b> ·
+            <button type="button" class="link" @click="leaveProfile">Esci</button>
+         </p>
          <!-- Solo chi ha creato la stanza invita gli amici -->
          <button v-if="joined && isHost && !game" type="button" class="btn" @click="share">
             {{ copied ? 'Link copiato!' : 'Invita amici' }}
          </button>
       </header>
 
-      <!-- Nome (solo la prima volta su questo dispositivo) -->
-      <form v-if="!joined" class="panel name-form" @submit.prevent="join">
-         <div class="field">
-            <label for="player-name">Come ti chiami?</label>
-            <input
-               id="player-name"
-               v-model="nameInput"
-               class="input"
-               :maxlength="MAX_NAME_LENGTH"
-               autocomplete="nickname"
-               autofocus
-            />
-         </div>
-         <button type="submit" class="btn btn-primary btn-lg" :disabled="!cleanName(nameInput)">Entra</button>
-      </form>
+      <!-- Come entri: ospite o con un profilo (solo la prima volta su questo dispositivo) -->
+      <JoinForm v-if="!joined" :initial-name="nameInput" @join="join" />
+
+      <!-- Espulso dall'host -->
+      <section v-else-if="kicked" class="panel kicked" role="alert">
+         <h2>Sei stato rimosso dalla stanza</h2>
+         <p class="muted">Chi ha creato la stanza ti ha espulso: non puoi più rientrare in questa partita.</p>
+         <router-link to="/" class="btn btn-lg">Torna all'inizio</router-link>
+      </section>
 
       <template v-else>
          <p v-if="error" class="alert" :class="{ toast: game }" role="alert">{{ error }}</p>
@@ -157,6 +171,7 @@ onBeforeUnmount(() => socket?.close());
             @pause="setPause"
             @settings="setTurnSeconds"
             @cancel="cancelGame"
+            @kick="kickPlayer"
          />
 
          <section v-else class="panel" aria-labelledby="players-title">
@@ -173,6 +188,17 @@ onBeforeUnmount(() => socket?.close());
                   <span class="seat-name">{{ p.name }}</span>
                   <span v-if="p.seat === mySeat" class="tag">tu</span>
                   <span v-if="p.host" class="tag host">crea la partita</span>
+
+                  <!-- Solo l'host può espellere: prima si chiede conferma -->
+                  <template v-if="isHost && !p.host">
+                     <span v-if="confirmKick === p.seat" class="kick-confirm">
+                        <button type="button" class="link danger" @click="kickPlayer(p.seat)">Sì, espelli</button>
+                        <button type="button" class="link" @click="confirmKick = null">No</button>
+                     </span>
+                     <button v-else type="button" class="link kick" @click="confirmKick = p.seat">
+                        Espelli<span class="sr-only"> {{ p.name }}</span>
+                     </button>
+                  </template>
                </li>
                <li v-for="n in emptySeats" :key="'empty' + n" class="seat empty">
                   <span class="dot"></span>
@@ -226,6 +252,36 @@ onBeforeUnmount(() => socket?.close());
    max-width: 1680px;
    padding: 4px 16px 8px;
    gap: 0;
+}
+
+.kick {
+   margin-left: auto;
+   font-size: 0.85rem;
+}
+
+.kick-confirm {
+   margin-left: auto;
+   display: flex;
+   gap: 14px;
+   font-size: 0.9rem;
+}
+
+.profile-line {
+   margin: 0;
+   font-size: 0.85rem;
+   text-align: right;
+}
+
+.kicked {
+   display: flex;
+   flex-direction: column;
+   gap: 12px;
+   align-items: flex-start;
+}
+
+.kicked h2,
+.kicked p {
+   margin: 0;
 }
 
 /* Durante la partita gli avvisi galleggiano in alto, senza spostare il tavolo */

@@ -89,6 +89,20 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    tavolo e un tic al secondo (`sound.tick`). In alto a sinistra del tavolo la carta più bassa del mazzo (dipende dai
    giocatori, `getCardsToRemove`). Tavolo a forma di tavolo da poker (stadio con bordo imbottito e riga interna).
    La mano sta sotto il tavolo, centrata rispetto a lui. "Schermo intero" solo su touch.
+   **Riepilogo, classifica finale, espulsioni e profili** (30/11): a fine mano compare il riepilogo
+   ([HandSummary.vue](src/components/HandSummary.vue): dichiarate/prese/✓✗, punti della mano, totale, posti guadagnati o
+   persi) e il dealer mescola solo dopo "Continua" (il server dà al dealer 9 s in più, `SUMMARY_GRACE_MS`). A fine
+   partita [FinalResults.vue](src/components/FinalResults.vue): podio, riconoscimenti, classifica con statistiche e grafico
+   dei punti per mano (colori validati con il validatore dataviz, un colore per posto). Le statistiche sono funzioni pure in
+   [shared/stats.js](shared/stats.js), testate. L'host può **espellere** (`C.KICK`): in sala d'attesa il posto si libera e i
+   posti si rinumerano (il server rimanda `welcome` a tutti); a partita iniziata il posto resta e gioca un **bot**
+   (`player.bot`: muove da solo dopo 1,3 s con `autoAction`; i bot spariscono quando l'host annulla). L'espulso finisce in
+   `state.banned` (per token) e non rientra più. **Profili con PIN**: opzionali (si può sempre entrare da ospite). Un profilo è
+   un Durable Object `Profile` ([server/profile.js](server/profile.js), API `/api/profile/register|login` in
+   [server/index.js](server/index.js)) con nome, impronta PBKDF2 del PIN (4–6 cifre) e **token**: accedendo da un altro
+   dispositivo si riceve lo stesso token, quindi si rientra allo stesso posto (le stanze non sanno nulla dei profili).
+   5 PIN sbagliati bloccano il profilo (1 min, poi raddoppia fino a 1 h). Il PIN non si può recuperare. Lato app:
+   [JoinForm.vue](src/components/JoinForm.vue) (Ospite / Accedi / Registrati), [src/lib/profile.js](src/lib/profile.js).
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

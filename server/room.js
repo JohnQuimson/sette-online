@@ -15,6 +15,8 @@ const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const TRICK_GRACE_MS = 1000; // dopo aver raccolto: il tempo dell'animazione
 const COLLECT_GRACE_MS = 2000; // a presa completa: gli altri leggono chi ha preso, poi tocca a chi raccoglie
 const DEAL_GRACE_MS = 3000; // mescolata prima di poter dare le carte
+const SUMMARY_GRACE_MS = 9000; // a fine mano il riepilogo dei punti: il dealer non deve avere fretta
+const BOT_DELAY_MS = 1300; // un bot (giocatore espulso) muove dopo un attimo, così si segue quello che fa
 
 export class Room extends Server {
    // La stanza può "dormire" tra un messaggio e l'altro senza chiudere le connessioni (gratis e senza costi di attesa)
@@ -23,7 +25,8 @@ export class Room extends Server {
    /** Stato salvato: sopravvive a riavvii e ibernazione */
    state = {
       phase: 'lobby',
-      players: [], // [{ token, name, seat }]
+      players: [], // [{ token, name, seat, bot? }] — bot: espulso a partita iniziata, gioca il server
+      banned: [], // token espulsi: non possono più entrare in questa stanza
       game: null, // vedi shared/game.js
       turnSeconds: 0, // secondi per mossa, 0 = nessun limite
       paused: false,
@@ -47,6 +50,9 @@ export class Room extends Server {
 
       if (!isValidRoomCode(this.name) || !/^[\w-]{16,64}$/.test(token) || !name) {
          return this.reject(conn, ERRORS.BAD_REQUEST, 'Richiesta non valida.');
+      }
+      if (this.state.banned.includes(token)) {
+         return this.reject(conn, ERRORS.KICKED, 'Sei stato rimosso da questa stanza.');
       }
 
       let player = this.state.players.find((p) => p.token === token);
@@ -94,6 +100,7 @@ export class Room extends Server {
       if (msg.type === C.SETTINGS) return this.setSettings(conn, player, msg);
       if (msg.type === C.PAUSE) return this.setPause(conn, player, msg);
       if (msg.type === C.CANCEL) return this.cancel(conn, player);
+      if (msg.type === C.KICK) return this.kick(conn, player, msg);
       return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non previsto.');
    }
 
@@ -131,13 +138,52 @@ export class Room extends Server {
 
       this.state.phase = 'lobby';
       this.state.game = null;
+      // chi era stato espulso a partita iniziata (e giocava il bot) non torna in sala d'attesa
+      this.state.players = this.state.players.filter((p) => !p.bot);
+      this.renumber();
       this.state.paused = false;
       this.state.pausedRemaining = null;
       this.state.deadline = null;
       await this.ctx.storage.deleteAlarm();
       await this.save();
+      this.welcomeAll(); // i posti possono essere cambiati
       this.broadcast(JSON.stringify({ type: S.CANCELLED, by: player.name }));
       this.broadcastLobby();
+   }
+
+   /**
+    * L'host espelle un giocatore. In sala d'attesa il posto si libera; a partita iniziata il posto resta
+    * (la partita non può continuare con meno giocatori) e gioca un bot. L'espulso non può più rientrare.
+    */
+   async kick(conn, player, msg) {
+      if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può espellere.');
+      const target = Number.isInteger(msg.seat) ? this.state.players.find((p) => p.seat === msg.seat) : null;
+      if (!target) return this.deny(conn, ERRORS.BAD_REQUEST, 'Giocatore non trovato.');
+      if (target.seat === 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Non puoi espellere te stesso.');
+      if (target.bot) return this.deny(conn, ERRORS.NOT_ALLOWED, `${target.name} è già stato espulso.`);
+
+      this.state.banned.push(target.token);
+      const inGame = this.state.phase === 'playing';
+      if (inGame) {
+         target.bot = true;
+      } else {
+         this.state.players = this.state.players.filter((p) => p !== target);
+         this.renumber();
+      }
+
+      // l'espulso viene scollegato e, con il token bandito, non rientra
+      for (const c of this.getConnections()) {
+         if (c.state?.token !== target.token) continue;
+         this.send(c, { type: S.ERROR, code: ERRORS.KICKED, message: 'Sei stato rimosso dalla stanza.' });
+         c.close(4000, ERRORS.KICKED);
+      }
+
+      // se toccava a lui, ora muove il bot (senza toccare il tempo degli altri)
+      if (inGame && currentTurn(this.state.game) === target.seat) await this.arm();
+      await this.save();
+      this.welcomeAll();
+      this.broadcastLobby();
+      this.broadcastGame();
    }
 
    /** Salva il nuovo stato di gioco, riarma il timer e avvisa tutti. */
@@ -148,7 +194,7 @@ export class Room extends Server {
       const grace =
          (trickClosed ? TRICK_GRACE_MS : 0) +
          (game.phase === 'collecting' ? COLLECT_GRACE_MS : 0) +
-         (game.phase === 'dealing' ? DEAL_GRACE_MS : 0);
+         (game.phase === 'dealing' ? (trickClosed && game.lastHand ? SUMMARY_GRACE_MS : DEAL_GRACE_MS) : 0);
       await this.arm(grace);
       await this.save();
       this.broadcastGame();
@@ -206,13 +252,32 @@ export class Room extends Server {
    async arm(extraMs = 0, remainingMs = null) {
       const s = this.state;
       const live = s.phase === 'playing' && s.game && s.game.phase !== 'finished' && !s.paused;
-      if (!live || !s.turnSeconds) {
+      if (!live) {
+         s.deadline = null;
+         await this.ctx.storage.deleteAlarm();
+         return;
+      }
+      // tocca a un bot: muove da solo dopo un attimo, anche senza timer
+      if (this.isBotTurn()) {
+         s.deadline = Date.now() + extraMs + BOT_DELAY_MS;
+         await this.ctx.storage.setAlarm(s.deadline);
+         return;
+      }
+      if (!s.turnSeconds) {
          s.deadline = null;
          await this.ctx.storage.deleteAlarm();
          return;
       }
       s.deadline = Date.now() + (remainingMs ?? s.turnSeconds * 1000 + extraMs);
       await this.ctx.storage.setAlarm(s.deadline);
+   }
+
+   /** Il turno in corso è di un giocatore espulso? */
+   isBotTurn() {
+      const s = this.state;
+      if (!s.game) return false;
+      const seat = currentTurn(s.game);
+      return seat !== null && s.players[seat]?.bot === true;
    }
 
    /** Tempo scaduto: il server gioca al posto di chi non ha mosso. */
@@ -244,6 +309,19 @@ export class Room extends Server {
       conn.close(4000, code);
    }
 
+   /** I posti sono l'ordine di arrivo: dopo un'espulsione in sala d'attesa si rinumerano. */
+   renumber() {
+      this.state.players.forEach((p, i) => (p.seat = i));
+   }
+
+   /** Dice a ognuno qual è il suo posto (dopo che i posti sono cambiati). */
+   welcomeAll() {
+      for (const c of this.getConnections()) {
+         const p = this.state.players.find((x) => x.token === c.state?.token);
+         if (p) this.send(c, { type: S.WELCOME, seat: p.seat });
+      }
+   }
+
    /** Token dei giocatori con almeno una connessione aperta (escludendo quella che si sta chiudendo) */
    onlineTokens(excludeId) {
       const tokens = new Set();
@@ -263,11 +341,14 @@ export class Room extends Server {
    /** Stato del timer per l'app: i millisecondi restanti (non un orario), così gli orologi non devono coincidere. */
    timerInfo() {
       const s = this.state;
-      const remainingMs = s.paused
-         ? s.pausedRemaining
-         : s.deadline === null
-           ? null
-           : Math.max(0, s.deadline - Date.now());
+      // il bot non ha un conto alla rovescia da mostrare
+      const remainingMs = this.isBotTurn()
+         ? null
+         : s.paused
+           ? s.pausedRemaining
+           : s.deadline === null
+             ? null
+             : Math.max(0, s.deadline - Date.now());
       return { seconds: s.turnSeconds, paused: s.paused, remainingMs };
    }
 
@@ -287,8 +368,9 @@ export class Room extends Server {
             players: this.state.players.map((p) => ({
                seat: p.seat,
                name: p.name,
-               online: online.has(p.token),
+               online: p.bot ? true : online.has(p.token),
                host: p.seat === 0,
+               bot: p.bot === true,
             })),
          }),
          excludeId ? [excludeId] : [],

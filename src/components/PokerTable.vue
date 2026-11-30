@@ -21,6 +21,7 @@ const props = defineProps({
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
 const isOnline = (seat) => props.players.find((p) => p.seat === seat)?.online ?? false;
+const isBot = (seat) => props.players.find((p) => p.seat === seat)?.bot === true; // espulso: gioca il server
 
 const n = computed(() => props.view.playerCount);
 
@@ -230,6 +231,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                   <span v-if="s.seat === view.dealer && view.phase !== 'finished'" class="dealer" title="Dealer"
                      >D</span
                   >
+                  <span v-if="isBot(s.seat)" class="bot-tag" title="Espulso: gioca il computer">bot</span>
                   <span class="nm"
                      ><span v-if="lastWinner === s.seat" class="star" title="Ha preso l'ultima presa">★ </span
                      >{{ nameOf(s.seat) }}</span
@@ -619,6 +621,20 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
 .star {
    font-size: 0.9em;
+}
+
+.bot-tag {
+   position: absolute;
+   top: 4px;
+   right: 5px;
+   padding: 0 6px;
+   border-radius: 999px;
+   background: var(--c-surface-2);
+   color: var(--c-muted);
+   font-size: 0.6rem;
+   font-weight: 700;
+   letter-spacing: 0.04em;
+   text-transform: uppercase;
 }
 
 .dealer {

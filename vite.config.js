@@ -16,6 +16,7 @@ export default defineConfig({
       // in sviluppo le stanze girano su wrangler dev (porta 8787)
       proxy: {
          '/parties': { target: 'http://localhost:8787', ws: true },
+         '/api': { target: 'http://localhost:8787' },
       },
    },
    test: {

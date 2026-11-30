@@ -6,6 +6,9 @@ import { sound } from '@/lib/sound.js';
 import PokerTable from './PokerTable.vue';
 import Hand from './Hand.vue';
 import TimerSelect from './TimerSelect.vue';
+import HandSummary from './HandSummary.vue';
+import FinalResults from './FinalResults.vue';
+import KickDialog from './KickDialog.vue';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
 // Tre disposizioni (vedi gli stili in fondo):
@@ -21,7 +24,7 @@ const props = defineProps({
    timerAt: { type: Number, required: true }, // quando è arrivato `timer` (Date.now() locale)
    isHost: { type: Boolean, default: false },
 });
-const emit = defineEmits(['deal', 'bid', 'play', 'collect', 'pause', 'settings', 'cancel']);
+const emit = defineEmits(['deal', 'bid', 'play', 'collect', 'pause', 'settings', 'cancel', 'kick']);
 
 // Tempi delle animazioni (ms)
 const COLLECT_READY_MS = 1200; // a presa completa, il tempo per capire chi ha preso prima del pulsante "Raccogli"
@@ -68,15 +71,40 @@ watch(
    (n, before) => {
       if (!n || n === before) return;
       clearTimeout(sweepTimer);
-      shown.value = props.view.lastTrick;
+      const trick = props.view.lastTrick;
+      // questa presa ha chiuso la mano? (il server manda subito anche il riepilogo)
+      const closedHand = props.view.lastHand?.handIndex === trick.handIndex;
+      shown.value = trick;
       sweeping.value = true;
       sound.sweep();
       sweepTimer = setTimeout(() => {
          shown.value = null;
          sweeping.value = false;
+         if (closedHand) summaryOpen.value = true;
       }, COLLECT_MS);
    },
 );
+
+// ---------- riepilogo di fine mano e risultato finale ----------
+
+const summaryOpen = ref(false);
+const finalOpen = ref(true); // la classifica finale si vede a tutto schermo, poi si può tornare al tavolo
+// quando il dealer dà le carte il riepilogo non serve più
+watch(
+   () => props.view.phase,
+   (phase) => {
+      if (phase === 'bidding') summaryOpen.value = false;
+   },
+);
+
+// ---------- espellere un giocatore (solo l'host) ----------
+
+const kickOpen = ref(false);
+const kickable = computed(() => props.players.filter((p) => !p.host && !p.bot && p.seat !== props.view.seat));
+function doKick(seat) {
+   kickOpen.value = false;
+   emit('kick', seat);
+}
 
 // ogni carta giocata si sente posare sul tavolo
 watch(
@@ -136,7 +164,7 @@ watch(
 const shuffling = ref(false);
 let shuffleTimer = null;
 watch(
-   () => dealingPhase.value && !shown.value,
+   () => dealingPhase.value && !shown.value && !summaryOpen.value,
    (on) => {
       clearTimeout(shuffleTimer);
       shuffling.value = on;
@@ -428,6 +456,7 @@ onBeforeUnmount(() => {
             <button v-if="isHost && !finished && !paused" type="button" class="link" @click="emit('pause', true)">
                Pausa
             </button>
+            <button v-if="isHost && !finished" type="button" class="link" @click="kickOpen = true">Espelli</button>
             <button v-if="isHost && !finished" type="button" class="link danger" @click="askCancel">
                Annulla partita
             </button>
@@ -460,27 +489,37 @@ onBeforeUnmount(() => {
                <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} riprenda.</p>
             </div>
 
-            <!-- Fine partita: classifica sopra il tavolo -->
-            <section v-else-if="finished" class="overlay final" aria-labelledby="final-title">
-               <h2 id="final-title" class="overlay-title">
-                  <template v-if="winners.length > 1"
-                     >Vittoria condivisa: {{ winners.map((w) => nameOf(w.seat)).join(', ') }}</template
-                  >
-                  <template v-else>Ha vinto {{ nameOf(winners[0].seat) }}</template>
-               </h2>
-               <ol class="ranking">
-                  <li v-for="r in view.ranking" :key="r.seat" :class="{ me: r.seat === view.seat }">
-                     <span class="place">{{ r.place }}°</span>
-                     <span class="who">{{ nameOf(r.seat) }}</span>
-                     <span class="pts">{{ r.points }}</span>
-                  </li>
-               </ol>
+            <!-- Fine partita, dopo aver chiuso i risultati a tutto schermo -->
+            <section
+               v-else-if="finished && !finalOpen && !summaryOpen"
+               class="overlay final"
+               aria-labelledby="final-title"
+            >
+               <h2 id="final-title" class="overlay-title">Partita finita</h2>
+               <button type="button" class="btn btn-lg" @click="finalOpen = true">Risultati completi</button>
                <button v-if="isHost" type="button" class="btn btn-primary btn-lg" @click="emit('cancel')">
                   Nuova partita
                </button>
                <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} avvii una nuova partita.</p>
             </section>
          </PokerTable>
+
+         <!-- Riepilogo di fine mano, classifica finale, espulsioni -->
+         <HandSummary
+            v-if="summaryOpen && view.lastHand"
+            :view="view"
+            :players="players"
+            @close="summaryOpen = false"
+         />
+         <FinalResults
+            v-if="finished && finalOpen && !summaryOpen"
+            :view="view"
+            :players="players"
+            :is-host="isHost"
+            @close="finalOpen = false"
+            @new-game="emit('cancel')"
+         />
+         <KickDialog v-if="kickOpen" :players="kickable" @close="kickOpen = false" @kick="doKick" />
 
          <!-- La carta più bassa del mazzo, che cambia con il numero di giocatori -->
          <p class="lowest" :title="`Con ${view.playerCount} giocatori il mazzo parte dal ${lowestCard}`">
@@ -526,7 +565,7 @@ onBeforeUnmount(() => {
 
             <!-- Il dealer dà le carte, dopo aver mescolato -->
             <button
-               v-else-if="dealingPhase && myTurn && !shown && !paused"
+               v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen"
                type="button"
                class="btn btn-primary btn-lg wide-btn"
                :disabled="shuffling"

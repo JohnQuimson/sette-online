@@ -10,12 +10,20 @@
       // le route dell'app (es. /r/K7XQ) restituiscono index.html
       "not_found_handling": "single-page-application",
       // le connessioni alle stanze vanno sempre al Worker, mai ai file statici
-      "run_worker_first": ["/parties/*"],
+      // (e le chiamate ai profili con PIN)
+      "run_worker_first": ["/parties/*", "/api/*"],
    },
 
    // Ogni stanza è un Durable Object: un piccolo server con il suo stato salvato.
+   // Ogni profilo (nome + PIN) è un Durable Object a parte: tiene l'impronta del PIN e il token del giocatore.
    "durable_objects": {
-      "bindings": [{ "name": "Room", "class_name": "Room" }],
+      "bindings": [
+         { "name": "Room", "class_name": "Room" },
+         { "name": "Profile", "class_name": "Profile" },
+      ],
    },
-   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+   "migrations": [
+      { "tag": "v1", "new_sqlite_classes": ["Room"] },
+      { "tag": "v2", "new_sqlite_classes": ["Profile"] },
+   ],
 }
