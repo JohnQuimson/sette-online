@@ -18,6 +18,7 @@ export const C = {
    DEAL: 'deal', // {} — il dealer dà le carte (dopo averle mescolate)
    BID: 'bid', // { value } — dichiarazione
    PLAY: 'play', // { card: { suit, value } } — carta giocata
+   COLLECT: 'collect', // {} — chi ha vinto la presa la raccoglie
    SETTINGS: 'settings', // { turnSeconds } — solo l'host: secondi per mossa (0 = nessun limite)
    PAUSE: 'pause', // { paused: boolean } — solo l'host, a partita iniziata
 };

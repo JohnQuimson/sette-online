@@ -64,6 +64,10 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    Dopo una presa: scritta "★ X ha preso con K♥", carte raccolte verso la pila di chi ha preso (le pile restano accanto
    ai riquadri fino a fine mano). Suoni sintetizzati con Web Audio in [src/lib/sound.js](src/lib/sound.js), con
    link "Suono/Muto". Le animazioni sono solo lato app (tempi in `Game.vue`); lo stato resta quello del server.
+   **Presa e dichiarazioni** (30/11): a presa completa la fase è `collecting`: le carte restano sul tavolo, la carta
+   vincente è illuminata, la barra dice "★ X ha preso con K♥" e solo a chi ha vinto compare "Raccogli carte" (azione
+   `collect`; a timer scaduto raccoglie il server). Le prese e i punti si assegnano al `collect`, non prima. Le
+   dichiarazioni compaiono in grande accanto al nome di chi le ha fatte e spariscono ~1,6 s dopo l'ultima.
    Per provare da soli con più schede: apri il sito con `?g=1`, `?g=2`, … (token e nome separati per scheda).
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,

@@ -13,6 +13,7 @@ const props = defineProps({
    shown: { type: Object, default: null }, // presa appena chiusa, tenuta sul tavolo qualche secondo
    collecting: { type: Boolean, default: false }, // la presa mostrata sta volando verso chi l'ha vinta
    shuffling: { type: Boolean, default: false }, // il dealer sta mescolando
+   showBids: { type: Boolean, default: false }, // le dichiarazioni si vedono in grande accanto ai nomi
    dealAnim: { type: Object, default: null }, // { order: [posti], rounds, stepMs } — si danno le carte
    revealDelayMs: { type: Number, default: 0 }, // la briscola si scopre quando finisce di dare le carte
    timeFraction: { type: Number, default: null }, // 0..1 del tempo rimasto a chi deve muovere (null = nessun timer)
@@ -35,6 +36,13 @@ const seatOf = (seat) => seats.value[seat];
 const seatStyle = (s) => ({ '--cos': s.c.toFixed(4), '--sin': s.s.toFixed(4) });
 // la pila delle prese sta dal lato del riquadro che guarda il centro del tavolo
 const pileSide = (s) => (s.c > 0.3 ? 'left' : 'right');
+// il numero dichiarato sta fuori dal riquadro dove c'è posto; ai lati del tavolo (poco spazio) verso il centro
+const bidSide = (s) => {
+   const a = Math.abs(s.c);
+   if (a < 0.15) return 'right';
+   if (a < 0.75) return s.c > 0 ? 'right' : 'left';
+   return s.c > 0 ? 'left' : 'right';
+};
 
 const plays = computed(() => props.shown?.plays ?? props.view.trick);
 
@@ -44,6 +52,7 @@ const leader = computed(() => (props.shown ? props.shown.winner : props.view.win
 // Chi ha preso l'ultima presa di questa mano: resta in rilievo finché non ne chiude un'altra
 const lastWinner = computed(() => {
    if (props.shown) return props.shown.winner;
+   if (props.view.phase === 'collecting') return props.view.winning; // presa completa, in attesa di essere raccolta
    const t = props.view.lastTrick;
    return t && t.handIndex === props.view.handIndex ? t.winner : null;
 });
@@ -237,6 +246,16 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                      :class="{ low }"
                      :style="{ transform: `scaleX(${timeFraction})` }"
                   ></i>
+               </div>
+
+               <!-- Quanto ha dichiarato: grande a fianco del nome finché tutti hanno dichiarato -->
+               <div
+                  v-if="showBids && view.bids[s.seat] !== null"
+                  :key="'bid' + s.seat + '-' + view.handIndex"
+                  class="bidflash"
+                  :class="bidSide(s)"
+               >
+                  {{ view.bids[s.seat] }}
                </div>
 
                <div class="pile" :class="pileSide(s)" :ref="(el) => (pileEls[s.seat] = el)">
@@ -537,6 +556,47 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    place-items: center;
 }
 
+/* La dichiarazione appena fatta, in grande */
+.bidflash {
+   position: absolute;
+   top: 50%;
+   width: clamp(38px, 11cqw, 52px);
+   aspect-ratio: 1;
+   margin-top: calc(clamp(38px, 11cqw, 52px) / -2);
+   display: grid;
+   place-items: center;
+   border-radius: 50%;
+   background: var(--c-accent);
+   color: var(--c-accent-ink);
+   font-size: clamp(1.4rem, 5cqw, 2rem);
+   font-weight: 800;
+   line-height: 1;
+   box-shadow:
+      0 0 0 3px var(--c-bg),
+      0 4px 14px rgba(0, 0, 0, 0.45);
+   animation: bid-pop 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
+   z-index: 5;
+}
+
+.bidflash.right {
+   left: calc(100% + 8px);
+}
+
+.bidflash.left {
+   right: calc(100% + 8px);
+}
+
+@keyframes bid-pop {
+   from {
+      transform: scale(0.2);
+      opacity: 0;
+   }
+   to {
+      transform: scale(1);
+      opacity: 1;
+   }
+}
+
 /* Le prese fatte: un mazzetto di carte coperte accanto al riquadro, con il numero */
 .pile {
    position: absolute;
@@ -600,6 +660,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
 @media (prefers-reduced-motion: reduce) {
    .played,
+   .bidflash,
    .reveal,
    .deckfront.shuffling .sheet {
       animation: none;

@@ -15,47 +15,58 @@ const props = defineProps({
    timerAt: { type: Number, required: true }, // quando è arrivato `timer` (Date.now() locale)
    isHost: { type: Boolean, default: false },
 });
-const emit = defineEmits(['deal', 'bid', 'play', 'pause', 'settings']);
+const emit = defineEmits(['deal', 'bid', 'play', 'collect', 'pause', 'settings']);
 
 // Tempi delle animazioni (ms)
-const SHOW_MS = 2000; // la presa chiusa resta sul tavolo, con chi l'ha vinta in rilievo
-const COLLECT_MS = 700; // poi le carte volano verso chi l'ha presa
+const COLLECT_READY_MS = 1200; // a presa completa, il tempo per capire chi ha preso prima del pulsante "Raccogli"
+const COLLECT_MS = 700; // le carte raccolte volano verso chi le ha prese
+const BIDS_HOLD_MS = 1600; // i numeri dichiarati restano grandi ancora un attimo dopo l'ultima dichiarazione
 const SHUFFLE_MS = 2500; // il dealer mescola prima di poter dare le carte
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
 
 const bidding = computed(() => props.view.phase === 'bidding');
 const dealingPhase = computed(() => props.view.phase === 'dealing');
+const collectingPhase = computed(() => props.view.phase === 'collecting');
 const finished = computed(() => props.view.phase === 'finished');
 const paused = computed(() => props.timer.paused);
 const seats = computed(() => Array.from({ length: props.view.playerCount }, (_, i) => i));
 const bidOptions = computed(() => Array.from({ length: props.view.cards + 1 }, (_, i) => i));
 const winners = computed(() => (props.view.ranking ?? []).filter((r) => r.place === 1));
 
-// ---------- presa appena chiusa: resta sul tavolo, poi vola verso chi l'ha vinta ----------
+// ---------- presa completa: resta sul tavolo finché chi ha vinto non la raccoglie ----------
 
+// Le carte restano dove sono, la carta vincente è illuminata e la scritta dice chi ha preso e con cosa.
+// Solo dopo un attimo (perché tutti capiscano) a chi ha vinto compare "Raccogli carte".
+const collectReady = ref(false);
+let collectTimer = null;
+watch(
+   collectingPhase,
+   (on) => {
+      clearTimeout(collectTimer);
+      collectReady.value = false;
+      if (on) collectTimer = setTimeout(() => (collectReady.value = true), COLLECT_READY_MS);
+   },
+   { immediate: true },
+);
+
+// Quando la presa viene raccolta il server manda lastTrick nuovo: le carte volano verso chi le ha prese
 const shown = ref(null);
-const collecting = ref(false);
-let trickTimers = [];
+const sweeping = ref(false);
+let sweepTimer = null;
 
 watch(
    () => props.view.lastTrick?.n,
    (n, before) => {
       if (!n || n === before) return;
-      trickTimers.forEach(clearTimeout);
+      clearTimeout(sweepTimer);
       shown.value = props.view.lastTrick;
-      collecting.value = false;
-      sound.place(); // l'ultima carta che chiude la presa
-      trickTimers = [
-         setTimeout(() => {
-            collecting.value = true;
-            sound.sweep();
-         }, SHOW_MS),
-         setTimeout(() => {
-            shown.value = null;
-            collecting.value = false;
-         }, SHOW_MS + COLLECT_MS),
-      ];
+      sweeping.value = true;
+      sound.sweep();
+      sweepTimer = setTimeout(() => {
+         shown.value = null;
+         sweeping.value = false;
+      }, COLLECT_MS);
    },
 );
 
@@ -67,17 +78,50 @@ watch(
    },
 );
 
-/** "Anna ha preso con K♥": la scritta mostrata mentre la presa è sul tavolo. */
+/** "Anna ha preso con K♥": la scritta mostrata finché le carte sono sul tavolo. */
 const took = computed(() => {
-   const t = shown.value;
-   if (!t) return null;
-   const card = t.plays.find((p) => p.seat === t.winner).card;
+   let winner = null;
+   let plays = null;
+   if (collectingPhase.value) {
+      winner = props.view.winning;
+      plays = props.view.trick;
+   } else if (shown.value) {
+      winner = shown.value.winner;
+      plays = shown.value.plays;
+   }
+   if (winner === null) return null;
+   const card = plays.find((p) => p.seat === winner).card;
    return {
-      name: nameOf(t.winner),
+      name: nameOf(winner),
       text: `${card.value}${SUIT_SYMBOLS[card.suit]}`,
       red: card.suit === 'H' || card.suit === 'D',
    };
 });
+
+// ---------- dichiarazioni: numeri grandi accanto ai nomi, poi spariscono ----------
+
+const holdBids = ref(false);
+let bidsTimer = null;
+watch(
+   () => props.view.phase,
+   (phase, before) => {
+      clearTimeout(bidsTimer);
+      holdBids.value = false;
+      if (before === 'bidding' && phase === 'playing') {
+         holdBids.value = true;
+         bidsTimer = setTimeout(() => (holdBids.value = false), BIDS_HOLD_MS);
+      }
+   },
+);
+const showBids = computed(() => bidding.value || holdBids.value);
+
+// una dichiarazione appena fatta si sente
+watch(
+   () => props.view.bids.filter((b) => b !== null).length,
+   (n, before) => {
+      if (n > before) sound.place();
+   },
+);
 
 // ---------- il dealer mescola, poi dà le carte ----------
 
@@ -132,7 +176,9 @@ const now = ref(Date.now());
 const tick = setInterval(() => (now.value = Date.now()), 250);
 onBeforeUnmount(() => {
    clearInterval(tick);
-   trickTimers.forEach(clearTimeout);
+   clearTimeout(collectTimer);
+   clearTimeout(sweepTimer);
+   clearTimeout(bidsTimer);
    clearTimeout(shuffleTimer);
    clearTimeout(dealTimer);
 });
@@ -152,7 +198,14 @@ const timeFraction = computed(() =>
 const myTurn = computed(() => props.view.turn === props.view.seat);
 // durante la presa mostrata, la distribuzione e la pausa non si tocca niente: così nessuno gioca "al buio"
 const canAct = computed(
-   () => myTurn.value && !shown.value && !dealing.value && !paused.value && !finished.value && !dealingPhase.value,
+   () =>
+      myTurn.value &&
+      !shown.value &&
+      !dealing.value &&
+      !paused.value &&
+      !finished.value &&
+      !dealingPhase.value &&
+      !collectingPhase.value,
 );
 const dealerName = computed(() => nameOf(props.view.dealer));
 
@@ -160,7 +213,9 @@ const turnText = computed(() => {
    if (finished.value) return 'Partita finita';
    if (paused.value) return 'In pausa';
    if (dealingPhase.value) return myTurn.value ? 'Dai le carte' : `Dà le carte ${dealerName.value}`;
-   if (myTurn.value) return bidding.value ? 'Tocca a te: quante prese farai?' : 'Tocca a te!';
+   if (collectingPhase.value)
+      return myTurn.value ? 'Raccogli le carte' : `${nameOf(props.view.turn)} raccoglie le carte`;
+   if (myTurn.value) return 'Tocca a te!';
    return `Tocca a ${nameOf(props.view.turn)}`;
 });
 
@@ -234,8 +289,9 @@ const clock = computed(() => {
          :view="view"
          :players="players"
          :shown="shown"
-         :collecting="collecting"
+         :collecting="sweeping"
          :shuffling="shuffling"
+         :show-bids="showBids"
          :deal-anim="dealAnim"
          :reveal-delay-ms="revealDelay"
          :time-fraction="paused ? null : timeFraction"
@@ -254,6 +310,11 @@ const clock = computed(() => {
          </div>
       </PokerTable>
 
+      <!-- Presa completa: chi ha vinto la raccoglie -->
+      <section v-if="collectingPhase && myTurn && collectReady && !paused" class="panel deal" aria-label="Raccolta">
+         <button type="button" class="btn btn-primary btn-lg" @click="emit('collect')">Raccogli carte</button>
+      </section>
+
       <!-- Il dealer dà le carte, dopo aver mescolato -->
       <section v-if="dealingPhase && myTurn && !shown && !paused" class="panel deal" aria-label="Distribuzione">
          <button type="button" class="btn btn-primary btn-lg" :disabled="shuffling" @click="emit('deal')">
@@ -263,6 +324,7 @@ const clock = computed(() => {
 
       <!-- Dichiarazione: un tocco e fatto -->
       <section v-if="bidding && canAct" class="panel" aria-label="Dichiarazione">
+         <p class="bid-title">Quante prese farai?</p>
          <div class="bid-grid">
             <button
                v-for="n in bidOptions"
@@ -456,6 +518,13 @@ const clock = computed(() => {
 .paused-title {
    font-size: 1.3rem;
    font-weight: 700;
+}
+
+.bid-title {
+   margin: 0 0 10px;
+   text-align: center;
+   font-size: 1.05rem;
+   font-weight: 600;
 }
 
 .bid-grid {

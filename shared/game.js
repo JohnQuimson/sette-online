@@ -7,7 +7,8 @@
 // Lo stato completo resta sul server. Ai giocatori si manda solo viewFor().
 //
 // Fasi: 'dealing' (il dealer mescola e dà le carte) → 'bidding' (dichiarazioni) → 'playing' (prese) → di nuovo
-// 'dealing' con la mano dopo, oppure 'finished'. Le carte sono già mescolate e assegnate in 'dealing', ma nessuno
+// 'collecting' (tutti hanno giocato: la presa resta sul tavolo finché chi l'ha vinta non la raccoglie) → di nuovo
+// 'playing', oppure 'dealing' con la mano dopo, oppure 'finished'. Le carte sono già mescolate e assegnate in 'dealing', ma nessuno
 // le vede finché il dealer non esegue l'azione 'deal'.
 // Dopo l'ultima presa di una mano i punti sono assegnati subito e la nuova mano è già distribuita:
 // `lastHand` conserva il riepilogo della mano appena chiusa, `lastTrick` l'ultima presa.
@@ -28,7 +29,7 @@ import {
    ranking,
 } from './rules.js';
 
-export const ACTIONS = { DEAL: 'deal', BID: 'bid', PLAY: 'play' };
+export const ACTIONS = { DEAL: 'deal', BID: 'bid', PLAY: 'play', COLLECT: 'collect' };
 
 const sum = (list) => list.reduce((a, b) => a + b, 0);
 const sameCard = (a, b) => a.suit === b.suit && a.value === b.value;
@@ -86,6 +87,8 @@ export function currentTurn(state) {
       return order.find((seat) => state.bids[seat] === null) ?? null;
    }
    if (state.phase === 'playing') return (state.leader + state.trick.length) % state.playerCount;
+   // presa completa sul tavolo: tocca a chi l'ha vinta raccoglierla
+   if (state.phase === 'collecting') return trickWinner(state.trick, state.trump.suit);
    return null;
 }
 
@@ -110,6 +113,7 @@ export function applyAction(state, seat, action, { random = Math.random } = {}) 
    if (action.type === ACTIONS.DEAL) return { state: { ...state, phase: 'bidding' } };
    if (action.type === ACTIONS.BID) return bid(state, seat, action.value);
    if (action.type === ACTIONS.PLAY) return play(state, seat, action.card, random);
+   if (action.type === ACTIONS.COLLECT) return collect(state, random);
    return { error: 'Azione non valida.' };
 }
 
@@ -147,15 +151,22 @@ function play(state, seat, card, random) {
    const next = { ...state, hands, trick };
 
    if (trick.length < state.playerCount) return { state: next };
-   return { state: closeTrick(next, random) };
+   // l'ultima carta è sul tavolo: la presa resta lì finché chi ha vinto non la raccoglie
+   return { state: { ...next, phase: 'collecting' } };
 }
 
-/** Tutti hanno giocato: assegna la presa e, se le carte sono finite, chiude la mano. */
+function collect(state, random) {
+   if (state.phase !== 'collecting') return { error: 'Non c’è niente da raccogliere.' };
+   return { state: closeTrick(state, random) };
+}
+
+/** Chi ha vinto raccoglie: assegna la presa e, se le carte sono finite, chiude la mano. */
 function closeTrick(state, random) {
    const winner = trickWinner(state.trick, state.trump.suit);
    const taken = state.taken.map((n, seat) => (seat === winner ? n + 1 : n));
    const closed = {
       ...state,
+      phase: 'playing',
       taken,
       leader: winner,
       trick: [],
@@ -189,6 +200,7 @@ function closeHand(state, random) {
  */
 export function autoAction(state, seat) {
    if (state.phase === 'dealing') return { type: ACTIONS.DEAL };
+   if (state.phase === 'collecting') return { type: ACTIONS.COLLECT };
    if (state.phase === 'bidding') {
       return { type: ACTIONS.BID, value: forbiddenBidFor(state, seat) === 0 ? 1 : 0 };
    }

@@ -54,6 +54,7 @@ const startGame = () => send({ type: C.START });
 const setTurnSeconds = (seconds) => send({ type: C.SETTINGS, turnSeconds: seconds });
 const setPause = (paused) => send({ type: C.PAUSE, paused });
 const deal = () => send({ type: C.DEAL });
+const collect = () => send({ type: C.COLLECT });
 const bid = (value) => send({ type: C.BID, value });
 const playCard = (card) => send({ type: C.PLAY, card: { suit: card.suit, value: card.value } });
 
@@ -142,6 +143,7 @@ onBeforeUnmount(() => socket?.close());
             @deal="deal"
             @bid="bid"
             @play="playCard"
+            @collect="collect"
             @pause="setPause"
             @settings="setTurnSeconds"
          />

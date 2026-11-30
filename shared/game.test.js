@@ -30,9 +30,13 @@ function everyoneBids(state, pick = () => 0) {
 function playHand(state, random) {
    let s = state;
    const handIndex = s.handIndex;
-   while (s.phase === 'playing' && s.handIndex === handIndex) {
+   while ((s.phase === 'playing' || s.phase === 'collecting') && s.handIndex === handIndex) {
       const seat = currentTurn(s);
-      s = applyAction(s, seat, { type: ACTIONS.PLAY, card: viewFor(s, seat).playable[0] }, { random }).state;
+      const action =
+         s.phase === 'collecting'
+            ? { type: ACTIONS.COLLECT }
+            : { type: ACTIONS.PLAY, card: viewFor(s, seat).playable[0] };
+      s = applyAction(s, seat, action, { random }).state;
    }
    return s;
 }
@@ -153,12 +157,27 @@ describe('prese', () => {
       expect(viewFor(s, 2).playable).toEqual([]);
    });
 
-   it('a presa chiusa assegna la presa e la apre il vincitore', () => {
+   it('a presa completa le carte restano sul tavolo e tocca a chi ha vinto raccoglierla', () => {
       let s = ready(6);
       for (let i = 0; i < 4; i++) {
          const seat = currentTurn(s);
          s = play(s, seat, viewFor(s, seat).playable[0]).state;
       }
+      expect(s.phase).toBe('collecting');
+      expect(s.trick).toHaveLength(4); // ancora sul tavolo
+      expect(s.taken).toEqual([0, 0, 0, 0]); // non ancora assegnata
+      const winner = currentTurn(s);
+      expect(viewFor(s, 0).winning).toBe(winner);
+      expect(viewFor(s, 0).trick).toHaveLength(4);
+
+      // nessuno può giocare o raccogliere al posto suo
+      for (const seat of [0, 1, 2, 3].filter((x) => x !== winner)) {
+         expect(applyAction(s, seat, { type: 'collect' }).error).toMatch(/turno/);
+      }
+      expect(play(s, winner, s.hands[winner][0]).error).toBeTruthy();
+
+      s = applyAction(s, winner, { type: 'collect' }).state;
+      expect(s.phase).toBe('playing');
       expect(s.trick).toEqual([]);
       expect(s.taken.reduce((a, b) => a + b, 0)).toBe(1);
       expect(s.lastTrick.plays).toHaveLength(4);
@@ -307,6 +326,7 @@ describe('dati per il tavolo', () => {
       for (let i = 0; i < 8; i++) {
          const seat = currentTurn(s);
          s = play(s, seat, viewFor(s, seat).playable[0]).state;
+         if (s.phase === 'collecting') s = applyAction(s, currentTurn(s), { type: 'collect' }).state;
       }
       expect(s.lastTrick.n).toBe(2);
       expect(s.lastTrick.handIndex).toBe(0);
@@ -358,5 +378,43 @@ describe('mescolare e dare le carte', () => {
       expect(s.dealer).toBe(1);
       expect(currentTurn(s)).toBe(1);
       expect(viewFor(s, 0).hand).toEqual([]);
+   });
+});
+
+describe('raccogliere la presa', () => {
+   it('non si raccoglie se la presa non è completa', () => {
+      const s = everyoneBids(dealt(4, seeded(30)));
+      expect(applyAction(s, currentTurn(s), { type: 'collect' }).error).toBeTruthy();
+   });
+
+   it("l'ultima presa della mano si chiude solo quando viene raccolta, poi si torna a mescolare", () => {
+      const random = seeded(31);
+      let s = everyoneBids(startGame(4, { random }));
+      // si gioca e si raccoglie fino all'ultima presa, che resta da raccogliere
+      while (s.hands.flat().length > 0) {
+         const seat = currentTurn(s);
+         s = applyAction(s, seat, { type: 'play', card: viewFor(s, seat).playable[0] }, { random }).state;
+         if (s.phase === 'collecting' && s.hands.flat().length > 0) {
+            s = applyAction(s, currentTurn(s), { type: 'collect' }, { random }).state;
+         }
+      }
+      expect(s.phase).toBe('collecting');
+      expect(s.hands.flat()).toHaveLength(0); // tutte le carte giocate
+      expect(s.history).toHaveLength(0); // la mano non è ancora chiusa: i punti non sono assegnati
+      expect(viewFor(s, 0).trick).toHaveLength(4);
+
+      s = applyAction(s, currentTurn(s), { type: 'collect' }, { random }).state;
+      expect(s.phase).toBe('dealing');
+      expect(s.history).toHaveLength(1);
+      expect(s.lastTrick.plays).toHaveLength(4);
+   });
+
+   it('autoAction raccoglie al posto di chi lascia scadere il tempo', () => {
+      let s = everyoneBids(dealt(4, seeded(32)));
+      for (let i = 0; i < 4; i++) {
+         const seat = currentTurn(s);
+         s = play(s, seat, viewFor(s, seat).playable[0]).state;
+      }
+      expect(autoAction(s, currentTurn(s))).toEqual({ type: 'collect' });
    });
 });
