@@ -95,6 +95,12 @@ function bell({ at = 0, freq = 880, duration = 0.5, gain = 0.18 }) {
 }
 
 export const sound = {
+   /** Ultimi secondi: un tic secco ogni secondo, più acuto e forte negli ultimi due. */
+   tick(urgent = false) {
+      bell({ freq: urgent ? 1320 : 990, duration: 0.09, gain: urgent ? 0.2 : 0.12 });
+      burst({ duration: 0.03, freq: 4200, q: 1.2, gain: urgent ? 0.14 : 0.08 });
+   },
+
    /** Tocca a te: due note che salgono, ben riconoscibili anche con la chiamata aperta. */
    yourTurn() {
       bell({ freq: 784, duration: 0.35 }); // Sol

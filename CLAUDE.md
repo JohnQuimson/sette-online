@@ -82,6 +82,13 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    verso i giocatori), la mano sta sotto il tavolo. In verticale resta usabile, con un suggerimento chiudibile
    "Gira il telefono". Link "Schermo intero" dove il browser lo permette (Android, PC; non Safari su iPhone, dove
    conviene aggiungere il sito alla schermata Home: c'è `apple-mobile-web-app-capable` in `index.html`).
+   **Annulla, tempo e tavolo** (30/11): l'host ha il link "Annulla partita" (con finestra di conferma nell'app);
+   il server (`C.CANCEL`) torna alla sala d'attesa con gli stessi giocatori e impostazioni e avvisa tutti
+   (`S.CANCELLED`). A fine partita l'host ha "Nuova partita" (stesso messaggio). Il tempo rimasto sta accanto al
+   turno; negli ultimi 5 secondi, a chi deve muovere: aura rossa intorno alla pagina, numero grande al centro del
+   tavolo e un tic al secondo (`sound.tick`). In alto a sinistra del tavolo la carta più bassa del mazzo (dipende dai
+   giocatori, `getCardsToRemove`). Tavolo a forma di tavolo da poker (stadio con bordo imbottito e riga interna).
+   La mano sta sotto il tavolo, centrata rispetto a lui. "Schermo intero" solo su touch.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

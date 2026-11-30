@@ -19,6 +19,7 @@ const timer = ref({ seconds: 0, paused: false, remainingMs: null }); // timer pe
 const timerAt = ref(Date.now()); // quando è arrivato `timer`: i secondi rimasti si calcolano da qui
 const turnSeconds = ref(0); // impostazione scelta dall'host (vale anche in sala d'attesa)
 const error = ref(null);
+const notice = ref(null); // avviso in sala d'attesa, es. "Anna ha annullato la partita"
 const copied = ref(false);
 
 let socket = null;
@@ -36,11 +37,18 @@ function handleMessage(msg) {
    } else if (msg.type === S.LOBBY) {
       players.value = msg.players;
       turnSeconds.value = msg.turnSeconds ?? 0;
+      // si è tornati in sala d'attesa (partita annullata, anche mentre eri scollegato): via il tavolo
+      if (msg.phase === 'lobby') game.value = null;
    } else if (msg.type === S.GAME) {
       game.value = msg.view;
       timer.value = msg.timer;
       timerAt.value = Date.now();
       error.value = null;
+      notice.value = null;
+   } else if (msg.type === S.CANCELLED) {
+      game.value = null;
+      timer.value = { seconds: turnSeconds.value, paused: false, remainingMs: null };
+      notice.value = isHost.value ? 'Hai annullato la partita.' : `${msg.by} ha annullato la partita.`;
    } else if (msg.type === S.ERROR) {
       error.value = msg.message;
    }
@@ -55,6 +63,7 @@ const setTurnSeconds = (seconds) => send({ type: C.SETTINGS, turnSeconds: second
 const setPause = (paused) => send({ type: C.PAUSE, paused });
 const deal = () => send({ type: C.DEAL });
 const collect = () => send({ type: C.COLLECT });
+const cancelGame = () => send({ type: C.CANCEL });
 const bid = (value) => send({ type: C.BID, value });
 const playCard = (card) => send({ type: C.PLAY, card: { suit: card.suit, value: card.value } });
 
@@ -147,9 +156,12 @@ onBeforeUnmount(() => socket?.close());
             @collect="collect"
             @pause="setPause"
             @settings="setTurnSeconds"
+            @cancel="cancelGame"
          />
 
          <section v-else class="panel" aria-labelledby="players-title">
+            <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+
             <div class="panel-head">
                <h2 id="players-title">Giocatori</h2>
                <span class="muted">{{ onlineCount }} online · {{ players.length }}/{{ MAX_PLAYERS }}</span>
@@ -278,12 +290,21 @@ onBeforeUnmount(() => socket?.close());
    margin: 0;
 }
 
+.notice {
+   margin: 0 0 14px;
+   padding: 12px 16px;
+   border-radius: 14px;
+   background: var(--c-accent-bg);
+   border: 1px solid var(--c-accent-line);
+   color: var(--c-accent-soft);
+   font-weight: 600;
+}
+
 .panel-head {
    display: flex;
    align-items: baseline;
    justify-content: space-between;
    gap: 12px;
-   margin-bottom: 14px;
 }
 
 .panel-head h2 {

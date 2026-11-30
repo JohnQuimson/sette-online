@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
-import { SUIT_SYMBOLS, HANDS } from '@shared/cards.js';
+import { SUIT_SYMBOLS, HANDS, VALUES, getCardsToRemove } from '@shared/cards.js';
 import { bidOrder } from '@shared/rules.js';
 import { sound } from '@/lib/sound.js';
 import PokerTable from './PokerTable.vue';
@@ -21,7 +21,7 @@ const props = defineProps({
    timerAt: { type: Number, required: true }, // quando è arrivato `timer` (Date.now() locale)
    isHost: { type: Boolean, default: false },
 });
-const emit = defineEmits(['deal', 'bid', 'play', 'collect', 'pause', 'settings']);
+const emit = defineEmits(['deal', 'bid', 'play', 'collect', 'pause', 'settings', 'cancel']);
 
 // Tempi delle animazioni (ms)
 const COLLECT_READY_MS = 1200; // a presa completa, il tempo per capire chi ha preso prima del pulsante "Raccogli"
@@ -182,7 +182,8 @@ function toggleSound() {
 
 // Il browser del telefono ruba spazio con le sue barre: dove si può (Android, PC) si gioca a schermo intero.
 // Su iPhone non si può da Safari: lì aiuta aggiungere il sito alla schermata Home.
-const canFullscreen = !!document.fullscreenEnabled;
+// solo su telefoni e tablet: su PC c'è già il tasto F11 del browser
+const canFullscreen = !!document.fullscreenEnabled && window.matchMedia('(pointer: coarse)').matches;
 const isFullscreen = ref(!!document.fullscreenElement);
 const onFullscreenChange = () => (isFullscreen.value = !!document.fullscreenElement);
 document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -268,6 +269,46 @@ const clock = computed(() => {
    return s === null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 });
 
+// La carta più bassa del mazzo: dipende da quanti giocatori ci sono (si tolgono le carte basse a quaterne)
+const lowestCard = computed(() => VALUES[getCardsToRemove(props.view.playerCount).length]);
+
+// ---------- ultimi secondi: aura rossa, numero grande e ticchettio ----------
+
+// Solo per chi deve muovere, e solo quando può davvero farlo (non durante animazioni o pausa)
+const HURRY_SECONDS = 5;
+const hurry = computed(
+   () =>
+      secondsLeft.value !== null &&
+      secondsLeft.value <= HURRY_SECONDS &&
+      myTurn.value &&
+      !paused.value &&
+      !finished.value &&
+      !shown.value &&
+      !dealing.value,
+);
+watch(
+   () => (hurry.value ? secondsLeft.value : null),
+   (s) => {
+      if (s !== null && s > 0) sound.tick(s <= 2);
+   },
+);
+
+// ---------- annullare la partita (solo l'host) ----------
+
+const confirmCancel = ref(false);
+const keepPlayingBtn = ref(null);
+
+async function askCancel() {
+   confirmCancel.value = true;
+   await nextTick();
+   keepPlayingBtn.value?.focus(); // di base si sceglie l'opzione che non fa danni
+}
+
+function doCancel() {
+   confirmCancel.value = false;
+   emit('cancel');
+}
+
 // La tua situazione in questa mano, sempre visibile nella colonna laterale
 const myBid = computed(() => props.view.bids[props.view.seat]);
 const myTaken = computed(() => props.view.taken[props.view.seat]);
@@ -314,7 +355,9 @@ function closeBoard() {
 }
 
 function onKey(event) {
-   if (event.key === 'Escape' && boardOpen.value) closeBoard();
+   if (event.key !== 'Escape') return;
+   if (confirmCancel.value) confirmCancel.value = false;
+   else if (boardOpen.value) closeBoard();
 }
 window.addEventListener('keydown', onKey);
 
@@ -368,18 +411,25 @@ onBeforeUnmount(() => {
                <span class="tcard" :class="{ red: took.red }">{{ took.text }}</span></span
             >
             <span v-else class="turn">{{ turnText }}</span>
+            <span
+               v-if="clock && !paused && !finished"
+               class="clock"
+               :class="{ low: secondsLeft <= HURRY_SECONDS }"
+               :title="`Tempo rimasto per la mossa: ${clock}`"
+               >{{ clock }}</span
+            >
          </div>
 
          <div class="tools">
-            <span v-if="clock && !paused && !finished" class="clock" :class="{ low: secondsLeft <= 5 }">{{
-               clock
-            }}</span>
             <button type="button" class="link" @click="toggleSound">{{ soundOn ? 'Suono' : 'Muto' }}</button>
             <button v-if="canFullscreen" type="button" class="link" @click="toggleFullscreen">
                {{ isFullscreen ? 'Esci da schermo intero' : 'Schermo intero' }}
             </button>
             <button v-if="isHost && !finished && !paused" type="button" class="link" @click="emit('pause', true)">
                Pausa
+            </button>
+            <button v-if="isHost && !finished" type="button" class="link danger" @click="askCancel">
+               Annulla partita
             </button>
          </div>
       </header>
@@ -425,8 +475,21 @@ onBeforeUnmount(() => {
                      <span class="pts">{{ r.points }}</span>
                   </li>
                </ol>
+               <button v-if="isHost" type="button" class="btn btn-primary btn-lg" @click="emit('cancel')">
+                  Nuova partita
+               </button>
+               <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} avvii una nuova partita.</p>
             </section>
          </PokerTable>
+
+         <!-- La carta più bassa del mazzo, che cambia con il numero di giocatori -->
+         <p class="lowest" :title="`Con ${view.playerCount} giocatori il mazzo parte dal ${lowestCard}`">
+            <span class="lowest-label">Carta più bassa</span>
+            <span class="lowest-value">{{ lowestCard }}</span>
+         </p>
+
+         <!-- Ultimi secondi: il numero grande al centro del tavolo -->
+         <div v-if="hurry" :key="secondsLeft" class="countdown" aria-hidden="true">{{ secondsLeft }}</div>
 
          <!-- Telefono in verticale: si gioca meglio girandolo -->
          <p v-if="!rotateHintClosed" class="rotate-hint">
@@ -514,10 +577,38 @@ onBeforeUnmount(() => {
       />
       <div v-else class="hand-slot empty" aria-hidden="true"></div>
 
+      <!-- Ultimi secondi: aura rossa intorno alla pagina -->
+      <div v-if="hurry" class="hurry-aura" aria-hidden="true"></div>
+      <p v-if="hurry" class="sr-only" role="alert">Mancano {{ secondsLeft }} secondi</p>
+
       <!-- Tocca a te: grande, al centro dello schermo, sparisce da sola -->
       <div v-if="yourTurnFlash" class="your-turn" aria-hidden="true">
          <span>Tocca a te</span>
       </div>
+
+      <!-- Conferma prima di annullare la partita -->
+      <Teleport to="body">
+         <div v-if="confirmCancel" class="confirm-backdrop" @click.self="confirmCancel = false">
+            <div
+               class="confirm"
+               role="alertdialog"
+               aria-modal="true"
+               aria-labelledby="cancel-title"
+               aria-describedby="cancel-text"
+            >
+               <h2 id="cancel-title">Annullare la partita?</h2>
+               <p id="cancel-text" class="muted">
+                  La partita finisce per tutti e si torna alla sala d'attesa. I punti di questa partita vanno persi.
+               </p>
+               <div class="confirm-actions">
+                  <button type="button" class="btn btn-lg btn-danger" @click="doCancel">Annulla la partita</button>
+                  <button ref="keepPlayingBtn" type="button" class="btn btn-lg" @click="confirmCancel = false">
+                     Continua a giocare
+                  </button>
+               </div>
+            </div>
+         </div>
+      </Teleport>
 
       <!-- Tabellone a tutto schermo -->
       <Teleport to="body">
@@ -605,7 +696,7 @@ onBeforeUnmount(() => {
    grid-template-areas:
       'bar bar'
       'table dock'
-      'hand hand';
+      'hand dock';
    gap: 8px 12px;
 }
 
@@ -665,8 +756,15 @@ onBeforeUnmount(() => {
    color: var(--c-accent);
 }
 
+.turn-line {
+   display: flex;
+   align-items: center;
+   justify-content: center;
+   gap: 12px;
+}
+
 .turn {
-   display: block;
+   min-width: 0;
    white-space: nowrap;
    overflow: hidden;
    text-overflow: ellipsis;
@@ -696,15 +794,186 @@ onBeforeUnmount(() => {
    min-height: 44px;
 }
 
+/* Il tempo rimasto sta accanto al turno, in una pastiglia ben visibile */
 .clock {
-   font-size: 1.3rem;
+   flex-shrink: 0;
+   padding: 2px 12px;
+   border-radius: 999px;
+   background: var(--c-surface-2);
+   border: 1px solid var(--c-line-strong);
+   color: var(--c-text);
+   font-size: 1.15em;
    font-weight: 700;
    font-variant-numeric: tabular-nums;
-   color: var(--c-text);
 }
 
 .clock.low {
+   background: #3a1212;
+   border-color: #ff4d4d;
+   color: #ff6b6b;
+   animation: clock-pulse 1s ease-in-out infinite;
+}
+
+@keyframes clock-pulse {
+   50% {
+      transform: scale(1.12);
+   }
+}
+
+.tools .danger {
    color: var(--c-danger);
+   text-decoration-color: var(--c-danger-line);
+}
+
+.tools .danger:hover {
+   color: #ff9d9d;
+}
+
+/* ---------- Carta più bassa, in alto a sinistra del tavolo ---------- */
+
+.lowest {
+   position: absolute;
+   top: 4px;
+   left: 4px;
+   z-index: 5;
+   margin: 0;
+   display: flex;
+   flex-direction: column;
+   align-items: center;
+   padding: 4px 10px 6px;
+   border-radius: 12px;
+   background: var(--c-surface);
+   border: 1px solid var(--c-line-strong);
+   line-height: 1.1;
+   pointer-events: none;
+}
+
+.lowest-label {
+   font-size: 0.68rem;
+   font-weight: 600;
+   color: var(--c-muted);
+   white-space: nowrap;
+}
+
+.lowest-value {
+   font-size: 1.35rem;
+   font-weight: 700;
+   color: var(--c-accent);
+}
+
+/* ---------- Ultimi secondi ---------- */
+
+.hurry-aura {
+   position: fixed;
+   inset: 0;
+   z-index: 1400;
+   pointer-events: none;
+   box-shadow:
+      inset 0 0 0 4px rgba(255, 64, 64, 0.9),
+      inset 0 0 90px 24px rgba(255, 40, 40, 0.55);
+   animation: aura 1s ease-in-out infinite;
+}
+
+@keyframes aura {
+   50% {
+      opacity: 0.45;
+   }
+}
+
+.countdown {
+   position: absolute;
+   left: 50%;
+   top: 50%;
+   z-index: 8;
+   transform: translate(-50%, -50%);
+   pointer-events: none;
+   color: #ff4d4d;
+   font-size: clamp(4rem, 16vmin, 9rem);
+   font-weight: 700;
+   line-height: 1;
+   font-variant-numeric: tabular-nums;
+   text-shadow:
+      0 0 24px rgba(255, 40, 40, 0.8),
+      0 4px 16px rgba(0, 0, 0, 0.8);
+   animation: count 1s ease-out both;
+}
+
+/* ogni secondo il numero "batte": arriva grande e si assesta */
+@keyframes count {
+   from {
+      transform: translate(-50%, -50%) scale(1.6);
+      opacity: 0;
+   }
+   25% {
+      transform: translate(-50%, -50%) scale(1);
+      opacity: 0.95;
+   }
+   to {
+      transform: translate(-50%, -50%) scale(0.92);
+      opacity: 0.8;
+   }
+}
+
+.sr-only {
+   position: absolute;
+   width: 1px;
+   height: 1px;
+   overflow: hidden;
+   clip-path: inset(50%);
+   white-space: nowrap;
+}
+
+/* ---------- Conferma annullamento ---------- */
+
+.confirm-backdrop {
+   position: fixed;
+   inset: 0;
+   z-index: 2100;
+   display: grid;
+   place-items: center;
+   padding: 16px;
+   background: rgba(5, 6, 8, 0.72);
+   animation: fade-in 0.15s ease-out;
+}
+
+@keyframes fade-in {
+   from {
+      opacity: 0;
+   }
+}
+
+.confirm {
+   width: min(100%, 440px);
+   padding: 24px;
+   border-radius: 22px;
+   background: var(--c-panel);
+   border: 1px solid var(--c-danger-line);
+   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.confirm h2 {
+   font-size: 1.35rem;
+}
+
+.confirm p {
+   margin: 10px 0 20px;
+}
+
+.confirm-actions {
+   display: flex;
+   flex-direction: column;
+   gap: 10px;
+}
+
+.btn-danger {
+   background: #c93636;
+   border-color: #c93636;
+   color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+   background: #dc4545;
+   border-color: #dc4545;
 }
 
 /* ---------- Tavolo e colonna laterale ---------- */
@@ -1177,12 +1446,11 @@ onBeforeUnmount(() => {
       grid-template-areas: 'bar' 'table' 'dock' 'hand';
    }
 
+   /* una riga per cosa: informazioni, link, turno con il tempo */
    .bar {
-      grid-template-columns: 1fr auto;
-      grid-template-areas:
-         'info tools'
-         'turn turn';
-      row-gap: 2px;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'info' 'tools' 'turn';
+      row-gap: 0;
    }
 
    .info {
@@ -1191,11 +1459,18 @@ onBeforeUnmount(() => {
 
    .tools {
       grid-area: tools;
+      justify-content: flex-start;
+      flex-wrap: wrap;
+      gap: 0 14px;
+   }
+
+   .tools .link {
+      min-height: 36px;
    }
 
    .turn-line {
       grid-area: turn;
-      text-align: left;
+      justify-content: flex-start;
    }
 
    .dock {
@@ -1284,7 +1559,7 @@ onBeforeUnmount(() => {
    }
 
    .turn-line {
-      text-align: left;
+      justify-content: space-between;
       font-size: 1.05rem;
       line-height: 1.2;
    }
@@ -1417,7 +1692,11 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
    .your-turn span,
-   .board {
+   .board,
+   .clock.low,
+   .hurry-aura,
+   .countdown,
+   .confirm-backdrop {
       animation: none;
    }
 }

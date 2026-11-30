@@ -355,7 +355,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 /* Spazio stretto e alto (telefono in verticale): tavolo quasi quadrato */
 @container table-area (aspect-ratio < 1.15) {
    .stage {
-      --ar: 0.91;
+      --ar: 0.8; /* tavolo da poker in piedi */
    }
 
    .table {
@@ -371,16 +371,46 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    }
 }
 
-/* Il panno: un ovale verde scuro con il bordo "legno" */
+/* Il tavolo da poker: forma a stadio (lati dritti e due semicerchi), bordo imbottito scuro con un filo di legno,
+   panno verde e la riga chiara interna dove si posano le carte */
 .felt {
+   --rail: clamp(9px, 2.2cqw, 22px);
    position: absolute;
-   inset: 9% 7%;
-   border-radius: 50%;
-   background: radial-gradient(ellipse at 50% 40%, #1f5a3b 0%, #164630 70%, #123a28 100%);
-   border: 6px solid #4a3220;
+   inset: 9% 6%;
+   border-radius: 9999px;
+   background: radial-gradient(ellipse at 50% 42%, #23704a 0%, #1a5a3b 55%, #134430 100%);
+   border: var(--rail) solid #1c1210;
    box-shadow:
-      inset 0 0 28px rgba(0, 0, 0, 0.45),
-      0 6px 20px rgba(0, 0, 0, 0.35);
+      /* filo di legno all'esterno del bordo */
+      0 0 0 2px #6b4528,
+      0 0 0 4px #2a1a10,
+      0 12px 34px rgba(0, 0, 0, 0.55),
+      /* bordo imbottito che fa ombra sul panno */ inset 0 0 0 2px #3a2418,
+      inset 0 6px 22px rgba(0, 0, 0, 0.55);
+}
+
+/* il riflesso sul bordo imbottito */
+.felt::before {
+   content: '';
+   position: absolute;
+   inset: calc(var(--rail) * -1);
+   border-radius: inherit;
+   border: var(--rail) solid transparent;
+   background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 45%) border-box;
+   mask:
+      linear-gradient(#000 0 0) padding-box exclude,
+      linear-gradient(#000 0 0) border-box;
+   pointer-events: none;
+}
+
+/* la riga chiara interna, come sui tavoli veri */
+.felt::after {
+   content: '';
+   position: absolute;
+   inset: 13% 9%;
+   border-radius: inherit;
+   border: 2px solid rgba(214, 236, 222, 0.16);
+   pointer-events: none;
 }
 
 .center {

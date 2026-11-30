@@ -9,6 +9,7 @@ export const S = {
    WELCOME: 'welcome', // { seat } — il tuo posto al tavolo
    LOBBY: 'lobby', // { players: [{ seat, name, online, host }], phase }
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
+   CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    ERROR: 'error', // { code, message }
 };
 
@@ -21,6 +22,7 @@ export const C = {
    COLLECT: 'collect', // {} — chi ha vinto la presa la raccoglie
    SETTINGS: 'settings', // { turnSeconds } — solo l'host: secondi per mossa (0 = nessun limite)
    PAUSE: 'pause', // { paused: boolean } — solo l'host, a partita iniziata
+   CANCEL: 'cancel', // {} — solo l'host: chiude la partita (in corso o finita) e torna alla sala d'attesa
 };
 
 export const ERRORS = {

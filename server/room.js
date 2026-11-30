@@ -93,6 +93,7 @@ export class Room extends Server {
       if (msg.type === C.COLLECT) return this.act(conn, player, { type: ACTIONS.COLLECT });
       if (msg.type === C.SETTINGS) return this.setSettings(conn, player, msg);
       if (msg.type === C.PAUSE) return this.setPause(conn, player, msg);
+      if (msg.type === C.CANCEL) return this.cancel(conn, player);
       return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non previsto.');
    }
 
@@ -119,6 +120,24 @@ export class Room extends Server {
       const result = applyAction(this.state.game, player.seat, action, { random });
       if (result.error) return this.deny(conn, ERRORS.NOT_ALLOWED, result.error);
       await this.commit(result.state);
+   }
+
+   /** L'host chiude la partita: stessi giocatori e stesse impostazioni, si torna alla sala d'attesa. */
+   async cancel(conn, player) {
+      if (player.seat !== 0) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può annullare la partita.');
+      }
+      if (this.state.phase !== 'playing') return this.deny(conn, ERRORS.NOT_ALLOWED, 'Non c’è una partita in corso.');
+
+      this.state.phase = 'lobby';
+      this.state.game = null;
+      this.state.paused = false;
+      this.state.pausedRemaining = null;
+      this.state.deadline = null;
+      await this.ctx.storage.deleteAlarm();
+      await this.save();
+      this.broadcast(JSON.stringify({ type: S.CANCELLED, by: player.name }));
+      this.broadcastLobby();
    }
 
    /** Salva il nuovo stato di gioco, riarma il timer e avvisa tutti. */
