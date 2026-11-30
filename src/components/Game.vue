@@ -1,60 +1,124 @@
 <script setup>
-import { computed } from 'vue';
-import { SUIT_SYMBOLS } from '@shared/cards.js';
-import PlayingCard from './PlayingCard.vue';
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import PokerTable from './PokerTable.vue';
+import Hand from './Hand.vue';
+import TimerSelect from './TimerSelect.vue';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
 const props = defineProps({
    view: { type: Object, required: true }, // vedi viewFor() in shared/game.js
    players: { type: Array, required: true }, // [{ seat, name, online }]
+   timer: { type: Object, required: true }, // { seconds, paused, remainingMs } dal server
+   timerAt: { type: Number, required: true }, // quando è arrivato `timer` (Date.now() locale)
+   isHost: { type: Boolean, default: false },
 });
-const emit = defineEmits(['bid', 'play']);
+const emit = defineEmits(['bid', 'play', 'pause', 'settings']);
+
+const SHOW_TRICK_MS = 2500; // la presa chiusa resta sul tavolo prima di sparire
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
-const isOnline = (seat) => props.players.find((p) => p.seat === seat)?.online ?? false;
 
-const myTurn = computed(() => props.view.turn === props.view.seat);
 const bidding = computed(() => props.view.phase === 'bidding');
 const finished = computed(() => props.view.phase === 'finished');
+const paused = computed(() => props.timer.paused);
 const seats = computed(() => Array.from({ length: props.view.playerCount }, (_, i) => i));
 const bidOptions = computed(() => Array.from({ length: props.view.cards + 1 }, (_, i) => i));
+const winners = computed(() => (props.view.ranking ?? []).filter((r) => r.place === 1));
 
-const isPlayable = (card) => props.view.playable.some((c) => c.suit === card.suit && c.value === card.value);
+// ---------- presa appena chiusa: resta sul tavolo e poi sparisce ----------
 
-const status = computed(() => {
+const shown = ref(null);
+let showTimer = null;
+
+watch(
+   () => props.view.lastTrick?.n,
+   (n, before) => {
+      if (!n || n === before) return;
+      shown.value = props.view.lastTrick;
+      clearTimeout(showTimer);
+      showTimer = setTimeout(() => (shown.value = null), SHOW_TRICK_MS);
+   },
+);
+
+// ---------- tempo rimasto ----------
+
+const now = ref(Date.now());
+const tick = setInterval(() => (now.value = Date.now()), 250);
+onBeforeUnmount(() => {
+   clearInterval(tick);
+   clearTimeout(showTimer);
+});
+
+const msLeft = computed(() => {
+   const r = props.timer.remainingMs;
+   if (r === null || r === undefined) return null;
+   return paused.value ? r : Math.max(0, r - (now.value - props.timerAt));
+});
+const secondsLeft = computed(() => (msLeft.value === null ? null : Math.ceil(msLeft.value / 1000)));
+const timeFraction = computed(() =>
+   msLeft.value === null || !props.timer.seconds ? null : Math.min(1, msLeft.value / (props.timer.seconds * 1000)),
+);
+
+// ---------- cosa si può fare ----------
+
+const myTurn = computed(() => props.view.turn === props.view.seat);
+// durante la presa mostrata e in pausa non si tocca niente: così nessuno gioca "al buio"
+const canAct = computed(() => myTurn.value && !shown.value && !paused.value && !finished.value);
+
+const turnText = computed(() => {
    if (finished.value) return 'Partita finita';
-   if (myTurn.value) return bidding.value ? 'Tocca a te: quante prese farai?' : 'Tocca a te: gioca una carta';
+   if (paused.value) return 'In pausa';
+   if (myTurn.value) return bidding.value ? 'Tocca a te: quante prese farai?' : 'Tocca a te!';
    return `Tocca a ${nameOf(props.view.turn)}`;
 });
 
-const tableRows = computed(() => props.view.history);
-const winners = computed(() => (props.view.ranking ?? []).filter((r) => r.place === 1));
+const stepText = computed(() => {
+   if (finished.value) return '';
+   return bidding.value ? 'dichiarazioni' : `presa ${props.view.trickNo} di ${props.view.cards}`;
+});
+
+const clock = computed(() => {
+   const s = secondsLeft.value;
+   return s === null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+});
 </script>
 
 <template>
    <div class="game">
-      <!-- Mano e briscola -->
-      <section class="panel head">
-         <div>
-            <p class="muted small-label">
-               Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }} di {{ view.handsTotal }}
-            </p>
-            <p v-if="!finished" class="cards-count">
-               {{ view.cards ?? '' }} {{ view.cards === 1 ? 'carta' : 'carte' }} a testa
-            </p>
-            <p v-if="!finished" class="muted small-label">Dealer: {{ nameOf(view.dealer) }}</p>
+      <!-- Sempre visibile: mano, carte a testa, di chi è il turno -->
+      <header class="bar">
+         <div class="line1">
+            <span class="hand-no">Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }}/{{ view.handsTotal }}</span>
+            <span v-if="!finished" class="sep">·</span>
+            <span v-if="!finished">{{ view.cards }} {{ view.cards === 1 ? 'carta' : 'carte' }} a testa</span>
+            <span v-if="stepText" class="sep">·</span>
+            <span v-if="stepText" class="muted">{{ stepText }}</span>
          </div>
-         <div v-if="view.trump" class="trump">
-            <PlayingCard :card="view.trump" small />
-            <span class="muted small-label">briscola {{ SUIT_SYMBOLS[view.trump.suit] }}</span>
+         <div class="line2" :class="{ mine: myTurn && !finished && !paused }" aria-live="polite">
+            <span class="turn">{{ turnText }}</span>
+            <span class="side">
+               <span v-if="clock && !paused && !finished" class="clock" :class="{ low: secondsLeft <= 5 }">{{
+                  clock
+               }}</span>
+               <button
+                  v-if="isHost && !finished && !paused"
+                  type="button"
+                  class="link pause"
+                  @click="emit('pause', true)"
+               >
+                  Pausa
+               </button>
+            </span>
          </div>
-      </section>
+      </header>
 
       <!-- Fine partita -->
       <section v-if="finished" class="panel final" aria-labelledby="final-title">
          <h2 id="final-title">
-            {{ winners.length > 1 ? 'Vittoria condivisa' : 'Ha vinto ' + nameOf(winners[0].seat) }}
-            <template v-if="winners.length > 1">: {{ winners.map((w) => nameOf(w.seat)).join(', ') }}</template>
+            <template v-if="winners.length > 1"
+               >Vittoria condivisa: {{ winners.map((w) => nameOf(w.seat)).join(', ') }}</template
+            >
+            <template v-else>Ha vinto {{ nameOf(winners[0].seat) }}</template>
          </h2>
          <ol class="ranking">
             <li v-for="r in view.ranking" :key="r.seat" :class="{ me: r.seat === view.seat }">
@@ -65,84 +129,50 @@ const winners = computed(() => (props.view.ranking ?? []).filter((r) => r.place 
          </ol>
       </section>
 
-      <!-- Giocatori: dichiarazioni, prese e punti -->
-      <section class="panel" aria-label="Giocatori">
-         <ul class="players">
-            <li
-               v-for="seat in seats"
-               :key="seat"
-               class="player"
-               :class="{ turn: view.turn === seat, me: seat === view.seat }"
+      <!-- Tavolo -->
+      <PokerTable :view="view" :players="players" :shown="shown" :time-fraction="paused ? null : timeFraction">
+         <div v-if="paused" class="paused" role="status">
+            <p class="paused-title">Partita in pausa</p>
+            <template v-if="isHost">
+               <TimerSelect
+                  id="pause-timer"
+                  :model-value="timer.seconds"
+                  @update:model-value="emit('settings', $event)"
+               />
+               <button type="button" class="btn btn-primary btn-lg" @click="emit('pause', false)">Riprendi</button>
+            </template>
+            <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} riprenda.</p>
+         </div>
+      </PokerTable>
+
+      <!-- Dichiarazione: un tocco e fatto -->
+      <section v-if="bidding && canAct" class="panel" aria-label="Dichiarazione">
+         <div class="bid-grid">
+            <button
+               v-for="n in bidOptions"
+               :key="n"
+               type="button"
+               class="btn bid"
+               :disabled="n === view.forbiddenBid"
+               @click="emit('bid', n)"
             >
-               <span class="dot" :class="{ on: isOnline(seat) }" :title="isOnline(seat) ? 'Online' : 'Offline'"></span>
-               <span class="name">
-                  {{ nameOf(seat) }}
-                  <span v-if="seat === view.seat" class="tag">tu</span>
-                  <span v-if="seat === view.dealer && !finished" class="tag">dealer</span>
-               </span>
-               <span class="stat" title="Dichiarate">
-                  <span class="muted">dich.</span> {{ view.bids[seat] ?? '–' }}
-               </span>
-               <span class="stat" title="Prese fatte">
-                  <span class="muted">prese</span> {{ view.bids[seat] === null ? '–' : view.taken[seat] }}
-               </span>
-               <span class="stat total" title="Punti">{{ view.totals[seat] }}</span>
-            </li>
-         </ul>
+               {{ n }}
+            </button>
+         </div>
+         <p v-if="view.forbiddenBid !== null" class="muted hint">Da dealer non puoi dire {{ view.forbiddenBid }}.</p>
       </section>
-
-      <template v-if="!finished">
-         <p class="status" :class="{ mine: myTurn }" aria-live="polite">{{ status }}</p>
-
-         <!-- Tavolo -->
-         <section v-if="!bidding" class="panel table" aria-label="Tavolo">
-            <div v-if="view.trick.length" class="trick">
-               <figure v-for="p in view.trick" :key="p.seat" class="played">
-                  <PlayingCard :card="p.card" />
-                  <figcaption>{{ nameOf(p.seat) }}</figcaption>
-               </figure>
-            </div>
-            <p v-else-if="view.lastTrick" class="muted last">
-               Ultima presa: {{ nameOf(view.lastTrick.winner) }}
-               <span class="last-cards">
-                  <PlayingCard v-for="p in view.lastTrick.plays" :key="p.seat" :card="p.card" small />
-               </span>
-            </p>
-            <p v-else class="muted last">Si apre la prima presa.</p>
-         </section>
-
-         <!-- Dichiarazione: un tocco e fatto -->
-         <section v-if="bidding && myTurn" class="panel" aria-label="Dichiarazione">
-            <div class="bid-grid">
-               <button
-                  v-for="n in bidOptions"
-                  :key="n"
-                  type="button"
-                  class="btn bid"
-                  :disabled="n === view.forbiddenBid"
-                  @click="emit('bid', n)"
-               >
-                  {{ n }}
-               </button>
-            </div>
-            <p v-if="view.forbiddenBid !== null" class="muted hint">Da dealer non puoi dire {{ view.forbiddenBid }}.</p>
-         </section>
-      </template>
 
       <!-- La mia mano -->
-      <section v-if="view.hand.length" class="hand" aria-label="Le tue carte">
-         <PlayingCard
-            v-for="c in view.hand"
-            :key="c.value + c.suit"
-            :card="c"
-            :playable="isPlayable(c)"
-            :dim="view.phase === 'playing' && myTurn && !isPlayable(c)"
-            @play="emit('play', c)"
-         />
-      </section>
+      <Hand
+         v-if="view.hand.length"
+         :cards="view.hand"
+         :playable="view.playable"
+         :enabled="canAct && !bidding"
+         @play="emit('play', $event)"
+      />
 
       <!-- Tabellone punti -->
-      <details v-if="tableRows.length" class="board">
+      <details v-if="view.history.length" class="board">
          <summary class="link">Tabellone</summary>
          <div class="scroll">
             <table>
@@ -153,7 +183,7 @@ const winners = computed(() => (props.view.ranking ?? []).filter((r) => r.place 
                   </tr>
                </thead>
                <tbody>
-                  <tr v-for="h in tableRows" :key="h.handIndex">
+                  <tr v-for="h in view.history" :key="h.handIndex">
                      <th>{{ h.handIndex + 1 }}</th>
                      <td v-for="seat in seats" :key="seat" :class="{ exact: h.bids[seat] === h.taken[seat] }">
                         {{ h.points[seat] }}
@@ -179,153 +209,93 @@ const winners = computed(() => (props.view.ranking ?? []).filter((r) => r.place 
    gap: 12px;
 }
 
-.head {
-   display: flex;
-   align-items: center;
-   justify-content: space-between;
-   gap: 12px;
-}
-
-.head p {
-   margin: 0;
-}
-
-.small-label {
-   font-size: 0.85rem;
-}
-
-.cards-count {
-   font-size: 1.3rem;
-   font-weight: 700;
-}
-
-.trump {
+/* Barra sempre in vista in cima */
+.bar {
+   position: sticky;
+   top: 0;
+   z-index: 10;
+   padding: 8px 4px 10px;
+   background: var(--c-bg);
+   border-bottom: 1px solid var(--c-line);
    display: flex;
    flex-direction: column;
-   align-items: center;
-   gap: 4px;
+   gap: 2px;
 }
 
-.players {
-   list-style: none;
-   margin: 0;
-   padding: 0;
+.line1 {
    display: flex;
-   flex-direction: column;
+   align-items: baseline;
+   flex-wrap: wrap;
    gap: 6px;
-}
-
-.player {
-   display: grid;
-   grid-template-columns: 10px 1fr auto auto auto;
-   align-items: center;
-   gap: 10px;
-   min-height: 48px;
-   padding: 0 12px;
-   border-radius: 12px;
-   background: var(--c-inset);
    font-size: 0.95rem;
 }
 
-.player.turn {
-   box-shadow: inset 0 0 0 2px var(--c-accent);
-   background: var(--c-accent-bg);
-}
-
-.name {
-   font-weight: 600;
-   font-size: 1.05rem;
-   overflow: hidden;
-   text-overflow: ellipsis;
-   white-space: nowrap;
-}
-
-.stat {
-   font-variant-numeric: tabular-nums;
-   white-space: nowrap;
-}
-
-.stat.total {
-   min-width: 2.2ch;
-   text-align: right;
+.hand-no {
    font-weight: 700;
-   font-size: 1.15rem;
 }
 
-.dot {
-   width: 10px;
-   height: 10px;
-   border-radius: 50%;
-   background: var(--c-line-strong);
+.sep {
+   color: var(--c-faint);
 }
 
-.dot.on {
-   background: var(--c-success);
+.side {
+   display: flex;
+   align-items: baseline;
+   gap: 14px;
 }
 
-.tag {
-   margin-left: 4px;
-   font-size: 0.7rem;
-   font-weight: 600;
-   padding: 2px 7px;
-   border-radius: 999px;
-   background: var(--c-surface-2);
+.pause {
+   font-size: 0.9rem;
+   font-weight: 500;
+}
+
+.line2 {
+   display: flex;
+   align-items: baseline;
+   justify-content: space-between;
+   gap: 12px;
+   font-size: 1.25rem;
+   font-weight: 700;
    color: var(--c-muted);
 }
 
-.status {
-   margin: 4px 0 0;
-   text-align: center;
-   font-size: 1.15rem;
-   font-weight: 600;
-   color: var(--c-muted);
-}
-
-.status.mine {
+.line2.mine {
    color: var(--c-accent);
-   font-size: 1.3rem;
+   font-size: 1.4rem;
 }
 
-.table {
-   min-height: 150px;
+.clock {
+   font-variant-numeric: tabular-nums;
+   color: var(--c-text);
+}
+
+.clock.low {
+   color: var(--c-danger);
+}
+
+.paused {
+   position: absolute;
+   inset: 12% 10%;
+   z-index: 6;
    display: flex;
+   flex-direction: column;
    align-items: center;
-   justify-content: center;
-}
-
-.trick {
-   display: flex;
-   flex-wrap: wrap;
    justify-content: center;
    gap: 12px;
+   padding: 16px;
+   border-radius: 20px;
+   background: color-mix(in srgb, var(--c-bg) 90%, transparent);
+   border: 1px solid var(--c-line-strong);
+   text-align: center;
 }
 
-.played {
+.paused p {
    margin: 0;
-   display: flex;
-   flex-direction: column;
-   align-items: center;
-   gap: 6px;
 }
 
-.played figcaption {
-   font-size: 0.85rem;
-   color: var(--c-muted);
-}
-
-.last {
-   margin: 0;
-   display: flex;
-   flex-direction: column;
-   align-items: center;
-   gap: 8px;
-}
-
-.last-cards {
-   display: flex;
-   flex-wrap: wrap;
-   justify-content: center;
-   gap: 6px;
+.paused-title {
+   font-size: 1.3rem;
+   font-weight: 700;
 }
 
 .bid-grid {
@@ -344,14 +314,6 @@ const winners = computed(() => (props.view.ranking ?? []).filter((r) => r.place 
    margin: 10px 0 0;
    font-size: 0.9rem;
    text-align: center;
-}
-
-.hand {
-   display: flex;
-   flex-wrap: wrap;
-   justify-content: center;
-   gap: 8px;
-   padding: 8px 0 4px;
 }
 
 .final h2 {

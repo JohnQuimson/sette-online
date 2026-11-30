@@ -3,20 +3,31 @@
 // e a ciascuno si manda solo la sua vista (mai le carte degli altri, mai i token).
 import { Server } from 'partyserver';
 import { MIN_PLAYERS, MAX_PLAYERS } from '../shared/cards.js';
-import { S, C, ERRORS, cleanName, isValidRoomCode } from '../shared/protocol.js';
-import { startGame, applyAction, viewFor, ACTIONS } from '../shared/game.js';
+import { S, C, ERRORS, TURN_SECONDS_OPTIONS, cleanName, isValidRoomCode } from '../shared/protocol.js';
+import { startGame, applyAction, viewFor, currentTurn, autoAction, ACTIONS } from '../shared/game.js';
 
 const STATE_KEY = 'state';
 
 // Casualità vera per mescolare (Math.random va bene per gioco tra amici, ma qui costa niente)
 const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
+// Dopo una presa il tavolo resta visibile qualche secondo: il tempo di chi apre la presa dopo parte da lì
+const TRICK_GRACE_MS = 3000;
+
 export class Room extends Server {
    // La stanza può "dormire" tra un messaggio e l'altro senza chiudere le connessioni (gratis e senza costi di attesa)
    static options = { hibernate: true };
 
    /** Stato salvato: sopravvive a riavvii e ibernazione */
-   state = { phase: 'lobby', players: [], game: null }; // players: [{ token, name, seat }]; game: vedi shared/game.js
+   state = {
+      phase: 'lobby',
+      players: [], // [{ token, name, seat }]
+      game: null, // vedi shared/game.js
+      turnSeconds: 0, // secondi per mossa, 0 = nessun limite
+      paused: false,
+      deadline: null, // quando scade il turno in corso (ms), null se non c'è timer o è in pausa
+      pausedRemaining: null, // ms che restavano quando l'host ha messo in pausa
+   };
 
    async onStart() {
       // il merge tiene valide anche le stanze salvate prima che esistesse `game`
@@ -76,6 +87,8 @@ export class Room extends Server {
       if (msg.type === C.START) return this.start(conn, player);
       if (msg.type === C.BID) return this.act(conn, player, { type: ACTIONS.BID, value: msg.value });
       if (msg.type === C.PLAY) return this.act(conn, player, { type: ACTIONS.PLAY, card: msg.card });
+      if (msg.type === C.SETTINGS) return this.setSettings(conn, player, msg);
+      if (msg.type === C.PAUSE) return this.setPause(conn, player, msg);
       return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non previsto.');
    }
 
@@ -90,6 +103,7 @@ export class Room extends Server {
 
       this.state.game = startGame(this.state.players.length, { random });
       this.state.phase = 'playing';
+      await this.arm();
       await this.save();
       this.broadcastLobby();
       this.broadcastGame();
@@ -97,12 +111,93 @@ export class Room extends Server {
 
    async act(conn, player, action) {
       if (this.state.phase !== 'playing') return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita non è iniziata.');
+      if (this.state.paused) return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è in pausa.');
       const result = applyAction(this.state.game, player.seat, action, { random });
       if (result.error) return this.deny(conn, ERRORS.NOT_ALLOWED, result.error);
+      await this.commit(result.state);
+   }
 
-      this.state.game = result.state;
+   /** Salva il nuovo stato di gioco, riarma il timer e avvisa tutti. */
+   async commit(game) {
+      const trickClosed = game.lastTrick?.n !== this.state.game.lastTrick?.n;
+      this.state.game = game;
+      await this.arm(trickClosed ? TRICK_GRACE_MS : 0);
       await this.save();
       this.broadcastGame();
+   }
+
+   // ---------- impostazioni, pausa e timer ----------
+
+   async setSettings(conn, player, msg) {
+      if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può cambiarlo.');
+      if (!TURN_SECONDS_OPTIONS.includes(msg.turnSeconds)) {
+         return this.deny(conn, ERRORS.BAD_REQUEST, 'Tempo non valido.');
+      }
+      this.state.turnSeconds = msg.turnSeconds;
+      if (this.state.paused) {
+         // in pausa: il nuovo tempo vale per quando si riprende, da capo
+         this.state.pausedRemaining = msg.turnSeconds ? msg.turnSeconds * 1000 : null;
+      } else {
+         await this.arm();
+      }
+      await this.save();
+      this.broadcastLobby();
+      this.broadcastGame();
+   }
+
+   async setPause(conn, player, msg) {
+      if (player.seat !== 0) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può fermare il gioco.');
+      }
+      if (this.state.phase !== 'playing' || this.state.game.phase === 'finished') {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Non c’è una partita in corso.');
+      }
+      const paused = msg.paused === true;
+      if (paused === this.state.paused) return;
+
+      if (paused) {
+         const left = this.state.deadline === null ? null : Math.max(0, this.state.deadline - Date.now());
+         this.state.paused = true;
+         this.state.pausedRemaining = left;
+         this.state.deadline = null;
+         await this.ctx.storage.deleteAlarm();
+      } else {
+         const left = this.state.pausedRemaining;
+         this.state.paused = false;
+         this.state.pausedRemaining = null;
+         await this.arm(0, left);
+      }
+      await this.save();
+      this.broadcastGame();
+   }
+
+   /**
+    * (Ri)avvia il timer del turno in corso. `extraMs` allunga il primo turno dopo una presa;
+    * `remainingMs` riprende da dove si era fermato dopo una pausa.
+    */
+   async arm(extraMs = 0, remainingMs = null) {
+      const s = this.state;
+      const live = s.phase === 'playing' && s.game && s.game.phase !== 'finished' && !s.paused;
+      if (!live || !s.turnSeconds) {
+         s.deadline = null;
+         await this.ctx.storage.deleteAlarm();
+         return;
+      }
+      s.deadline = Date.now() + (remainingMs ?? s.turnSeconds * 1000 + extraMs);
+      await this.ctx.storage.setAlarm(s.deadline);
+   }
+
+   /** Tempo scaduto: il server gioca al posto di chi non ha mosso. */
+   async onAlarm() {
+      const s = this.state;
+      if (s.phase !== 'playing' || s.paused || s.deadline === null) return;
+      if (Date.now() < s.deadline - 50) return await this.ctx.storage.setAlarm(s.deadline); // allarme in anticipo
+
+      const seat = currentTurn(s.game);
+      if (seat === null) return;
+      const result = applyAction(s.game, seat, autoAction(s.game, seat), { random });
+      if (result.error) return;
+      await this.commit(result.state);
    }
 
    // ---------- helper ----------
@@ -134,7 +229,18 @@ export class Room extends Server {
    sendGame(conn) {
       const player = this.state.players.find((p) => p.token === conn.state?.token);
       if (!this.state.game || !player) return;
-      this.send(conn, { type: S.GAME, view: viewFor(this.state.game, player.seat) });
+      this.send(conn, { type: S.GAME, view: viewFor(this.state.game, player.seat), timer: this.timerInfo() });
+   }
+
+   /** Stato del timer per l'app: i millisecondi restanti (non un orario), così gli orologi non devono coincidere. */
+   timerInfo() {
+      const s = this.state;
+      const remainingMs = s.paused
+         ? s.pausedRemaining
+         : s.deadline === null
+           ? null
+           : Math.max(0, s.deadline - Date.now());
+      return { seconds: s.turnSeconds, paused: s.paused, remainingMs };
    }
 
    /** A ognuno la sua vista: le carte degli altri non partono mai dal server. */
@@ -149,6 +255,7 @@ export class Room extends Server {
          JSON.stringify({
             type: S.LOBBY,
             phase: this.state.phase,
+            turnSeconds: this.state.turnSeconds,
             players: this.state.players.map((p) => ({
                seat: p.seat,
                name: p.name,

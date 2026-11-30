@@ -51,6 +51,14 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    ciascuno solo la sua vista. Interfaccia minima in [src/components/Game.vue](src/components/Game.vue):
    dichiarazioni con un tocco, carte da toccare, tabellone. Provata con 4 client reali su `wrangler dev`.
    Il motore gioca già tutte le 14 mani e la classifica; la Fase 3 è soprattutto collaudo e rifinitura.
+   **Dopo il primo collaudo di John** (30/11): tavolo da poker visto dall'alto
+   ([PokerTable.vue](src/components/PokerTable.vue): io in basso, gli altri in senso antiorario, briscola e mazzo al centro,
+   carta giocata davanti a chi l'ha giocata, alone sulla carta che sta vincendo, ★ su chi ha preso l'ultima presa),
+   mano riordinabile a trascinamento ([Hand.vue](src/components/Hand.vue), ordine solo lato app), presa chiusa che resta
+   sul tavolo 2,5 s, barra sempre in vista con mano/carte/turno, invito solo per l'host, **timer per mossa e pausa**
+   (solo l'host; il server usa un allarme del Durable Object e a scadenza gioca lui: dichiara 0 o gioca la carta
+   ammessa più bassa, vedi `autoAction`). Dopo una presa il timer parte con 3 s di margine.
+   Per provare da soli con più schede: apri il sito con `?g=1`, `?g=2`, … (token e nome separati per scheda).
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

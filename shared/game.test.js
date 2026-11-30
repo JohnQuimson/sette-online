@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { HANDS } from './cards.js';
-import { startGame, applyAction, viewFor, currentTurn, forbiddenBidFor, ACTIONS } from './game.js';
+import { startGame, applyAction, viewFor, currentTurn, forbiddenBidFor, autoAction, ACTIONS } from './game.js';
 
 // Generatore pseudo-casuale riproducibile per i test
 function seeded(seed) {
@@ -256,5 +256,57 @@ describe('vista del giocatore', () => {
       const card = viewFor(s, 1).playable[0];
       s = play(s, 1, card).state;
       for (const seat of [0, 1, 2, 3]) expect(viewFor(s, seat).trick).toEqual([{ seat: 1, card }]);
+   });
+});
+
+describe('mossa automatica', () => {
+   it('una partita giocata solo con autoAction è sempre valida e arriva in fondo', () => {
+      for (const n of [4, 7]) {
+         const random = seeded(50 + n);
+         let s = startGame(n, { random });
+         let guard = 0;
+         while (s.phase !== 'finished' && guard++ < 2000) {
+            const seat = currentTurn(s);
+            const result = applyAction(s, seat, autoAction(s, seat), { random });
+            expect(result.error).toBeUndefined();
+            s = result.state;
+         }
+         expect(s.phase).toBe('finished');
+         expect(s.history).toHaveLength(14);
+      }
+   });
+
+   it('da dealer dichiara 1 se lo 0 è vietato', () => {
+      let s = startGame(4, { random: seeded(3) }); // 7 carte
+      s = bid(s, 1, 4).state;
+      s = bid(s, 2, 2).state;
+      s = bid(s, 3, 1).state; // totale 7: il dealer non può dire 0
+      expect(forbiddenBidFor(s, 0)).toBe(0);
+      expect(autoAction(s, 0)).toEqual({ type: 'bid', value: 1 });
+   });
+});
+
+describe('dati per il tavolo', () => {
+   it('mazzo rimasto, presa in corso e carta che sta vincendo', () => {
+      let s = everyoneBids(startGame(4, { random: seeded(12) })); // mazzo da 32: 28 date + briscola
+      expect(viewFor(s, 0).deckCount).toBe(32 - 28 - 1);
+      expect(viewFor(s, 0).trickNo).toBe(1);
+      expect(viewFor(s, 0).winning).toBeNull();
+
+      const first = viewFor(s, 1).playable[0];
+      s = play(s, 1, first).state;
+      expect(viewFor(s, 3).winning).toBe(1); // l'unica carta sul tavolo vince
+   });
+
+   it('a presa chiusa lastTrick ha un numero progressivo e la mano a cui appartiene', () => {
+      const random = seeded(13);
+      let s = everyoneBids(startGame(4, { random }));
+      for (let i = 0; i < 8; i++) {
+         const seat = currentTurn(s);
+         s = play(s, seat, viewFor(s, seat).playable[0]).state;
+      }
+      expect(s.lastTrick.n).toBe(2);
+      expect(s.lastTrick.handIndex).toBe(0);
+      expect(viewFor(s, 0).trickNo).toBe(3);
    });
 });

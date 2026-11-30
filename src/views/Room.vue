@@ -3,6 +3,7 @@ import { ref, computed, onBeforeUnmount } from 'vue';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
 import { S, C, cleanName, MAX_NAME_LENGTH } from '@shared/protocol.js';
 import Game from '@/components/Game.vue';
+import TimerSelect from '@/components/TimerSelect.vue';
 import { connectRoom } from '@/lib/room.js';
 import { getSavedName, saveName } from '@/lib/identity.js';
 
@@ -14,6 +15,9 @@ const status = ref('idle'); // idle | connecting | open | closed
 const mySeat = ref(null);
 const players = ref([]);
 const game = ref(null); // la partita vista dal mio posto, quando è iniziata
+const timer = ref({ seconds: 0, paused: false, remainingMs: null }); // timer per mossa e pausa, dal server
+const timerAt = ref(Date.now()); // quando è arrivato `timer`: i secondi rimasti si calcolano da qui
+const turnSeconds = ref(0); // impostazione scelta dall'host (vale anche in sala d'attesa)
 const error = ref(null);
 const copied = ref(false);
 
@@ -31,8 +35,11 @@ function handleMessage(msg) {
       error.value = null;
    } else if (msg.type === S.LOBBY) {
       players.value = msg.players;
+      turnSeconds.value = msg.turnSeconds ?? 0;
    } else if (msg.type === S.GAME) {
       game.value = msg.view;
+      timer.value = msg.timer;
+      timerAt.value = Date.now();
       error.value = null;
    } else if (msg.type === S.ERROR) {
       error.value = msg.message;
@@ -44,6 +51,8 @@ function send(message) {
 }
 
 const startGame = () => send({ type: C.START });
+const setTurnSeconds = (seconds) => send({ type: C.SETTINGS, turnSeconds: seconds });
+const setPause = (paused) => send({ type: C.PAUSE, paused });
 const bid = (value) => send({ type: C.BID, value });
 const playCard = (card) => send({ type: C.PLAY, card: { suit: card.suit, value: card.value } });
 
@@ -88,13 +97,14 @@ onBeforeUnmount(() => socket?.close());
 </script>
 
 <template>
-   <main class="room">
+   <main class="room" :class="{ wide: game }">
       <header class="page-head">
          <div>
             <p class="muted eyebrow">Stanza</p>
             <h1 class="code">{{ code }}</h1>
          </div>
-         <button v-if="joined" type="button" class="btn" @click="share">
+         <!-- Solo chi ha creato la stanza invita gli amici -->
+         <button v-if="joined && isHost && !game" type="button" class="btn" @click="share">
             {{ copied ? 'Link copiato!' : 'Invita amici' }}
          </button>
       </header>
@@ -121,7 +131,18 @@ onBeforeUnmount(() => socket?.close());
             {{ status === 'closed' ? 'Connessione persa, riprovo…' : 'Mi collego alla stanza…' }}
          </p>
 
-         <Game v-if="game" :view="game" :players="players" @bid="bid" @play="playCard" />
+         <Game
+            v-if="game"
+            :view="game"
+            :players="players"
+            :timer="timer"
+            :timer-at="timerAt"
+            :is-host="isHost"
+            @bid="bid"
+            @play="playCard"
+            @pause="setPause"
+            @settings="setTurnSeconds"
+         />
 
          <section v-else class="panel" aria-labelledby="players-title">
             <div class="panel-head">
@@ -141,6 +162,13 @@ onBeforeUnmount(() => socket?.close());
                   <span class="seat-name">posto libero</span>
                </li>
             </ol>
+
+            <div class="timer-setting">
+               <TimerSelect v-if="isHost" :model-value="turnSeconds" @update:model-value="setTurnSeconds" />
+               <p v-else class="muted">
+                  Tempo per ogni mossa: {{ turnSeconds ? turnSeconds + ' secondi' : 'nessun limite' }}
+               </p>
+            </div>
 
             <p class="hint muted">
                <template v-if="missing > 0">
@@ -172,6 +200,29 @@ onBeforeUnmount(() => socket?.close());
    display: flex;
    flex-direction: column;
    gap: 16px;
+}
+
+/* Durante la partita serve più spazio per il tavolo: intestazione compatta */
+.room.wide {
+   max-width: 1000px;
+   padding-top: 8px;
+   gap: 8px;
+}
+
+.room.wide .eyebrow {
+   display: none;
+}
+
+.room.wide .code {
+   font-size: 1.3rem;
+}
+
+.timer-setting {
+   margin-top: 14px;
+}
+
+.timer-setting p {
+   margin: 0;
 }
 
 .page-head {

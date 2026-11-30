@@ -10,7 +10,7 @@
 // Dopo l'ultima presa di una mano i punti sono assegnati subito e la nuova mano è già distribuita:
 // `lastHand` conserva il riepilogo della mano appena chiusa, `lastTrick` l'ultima presa.
 
-import { HANDS, createDeck, MIN_PLAYERS, MAX_PLAYERS } from './cards.js';
+import { HANDS, VALUES, createDeck, MIN_PLAYERS, MAX_PLAYERS } from './cards.js';
 import {
    nextSeat,
    dealerOf,
@@ -46,7 +46,8 @@ export function startGame(playerCount, { firstDealer = 0, random = Math.random }
          totals: Array(playerCount).fill(0),
          history: [], // un elemento per mano chiusa: { bids, taken, points }
          lastHand: null,
-         lastTrick: null,
+         lastTrick: null, // { n, handIndex, plays, winner } — n cresce a ogni presa chiusa, serve all'app per animarla
+         trickCount: 0,
       },
       random,
    );
@@ -57,13 +58,14 @@ function dealHand(state, random) {
    const { playerCount, handIndex } = state;
    const cards = HANDS[handIndex];
    const dealer = dealerOf(state.firstDealer, handIndex, playerCount);
-   const { hands, trump } = deal(shuffle(createDeck(playerCount), random), playerCount, dealer, cards);
+   const { hands, trump, rest } = deal(shuffle(createDeck(playerCount), random), playerCount, dealer, cards);
    return {
       ...state,
       phase: 'bidding',
       cards,
       dealer,
       trump,
+      deckCount: rest.length, // carte rimaste coperte nel mazzo (solo il numero: le carte non servono più)
       hands,
       bids: Array(playerCount).fill(null),
       taken: Array(playerCount).fill(0),
@@ -153,7 +155,8 @@ function closeTrick(state, random) {
       taken,
       leader: winner,
       trick: [],
-      lastTrick: { plays: state.trick, winner },
+      trickCount: state.trickCount + 1,
+      lastTrick: { n: state.trickCount + 1, handIndex: state.handIndex, plays: state.trick, winner },
    };
    return state.hands[0].length > 0 ? closed : closeHand(closed, random);
 }
@@ -169,9 +172,24 @@ function closeHand(state, random) {
    };
 
    if (state.handIndex + 1 >= HANDS.length) {
-      return { ...closed, phase: 'finished', hands: closed.hands.map(() => []), trump: null };
+      return { ...closed, phase: 'finished', hands: closed.hands.map(() => []), trump: null, deckCount: 0 };
    }
    return dealHand({ ...closed, handIndex: state.handIndex + 1 }, random);
+}
+
+// ---------- Mossa automatica (timer scaduto) ----------
+
+/**
+ * Cosa fa il server al posto di chi lascia scadere il tempo: dichiara 0 (o 1 se 0 è vietato) oppure
+ * gioca la carta ammessa più bassa, preferendo non sprecare la briscola.
+ */
+export function autoAction(state, seat) {
+   if (state.phase === 'bidding') {
+      return { type: ACTIONS.BID, value: forbiddenBidFor(state, seat) === 0 ? 1 : 0 };
+   }
+   const playable = playableCards(state.hands[seat], state.trick[0]?.card.suit);
+   const cost = (c) => (c.suit === state.trump.suit ? 100 : 0) + VALUES.indexOf(c.value);
+   return { type: ACTIONS.PLAY, card: [...playable].sort((a, b) => cost(a) - cost(b))[0] };
 }
 
 // ---------- Cosa vede ciascun giocatore ----------
@@ -194,6 +212,7 @@ export function viewFor(state, seat) {
       cards: state.cards,
       dealer: state.dealer,
       trump: state.trump,
+      deckCount: state.deckCount ?? 0,
       turn,
       seat,
       hand,
@@ -203,6 +222,8 @@ export function viewFor(state, seat) {
       taken: state.taken,
       handSizes: state.hands.map((h) => h.length),
       trick: state.trick,
+      trickNo: state.phase === 'finished' ? null : state.taken.reduce((a, b) => a + b, 0) + 1, // presa in corso (1-based)
+      winning: state.trick.length ? trickWinner(state.trick, state.trump.suit) : null, // chi sta vincendo ora
       lastTrick: state.lastTrick,
       lastHand: state.lastHand,
       totals: state.totals,

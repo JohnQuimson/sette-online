@@ -8,7 +8,7 @@
 export const S = {
    WELCOME: 'welcome', // { seat } — il tuo posto al tavolo
    LOBBY: 'lobby', // { players: [{ seat, name, online, host }], phase }
-   GAME: 'game', // { view } — la partita vista dal tuo posto (vedi viewFor in game.js)
+   GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    ERROR: 'error', // { code, message }
 };
 
@@ -17,6 +17,8 @@ export const C = {
    START: 'start', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori
    BID: 'bid', // { value } — dichiarazione
    PLAY: 'play', // { card: { suit, value } } — carta giocata
+   SETTINGS: 'settings', // { turnSeconds } — solo l'host: secondi per mossa (0 = nessun limite)
+   PAUSE: 'pause', // { paused: boolean } — solo l'host, a partita iniziata
 };
 
 export const ERRORS = {
@@ -25,6 +27,9 @@ export const ERRORS = {
    BAD_REQUEST: 'bad_request',
    NOT_ALLOWED: 'not_allowed', // azione non permessa (fuori turno, carta non valida, …)
 };
+
+/** Secondi per mossa che l'host può scegliere (0 = nessun limite). */
+export const TURN_SECONDS_OPTIONS = [0, 15, 20, 30, 45, 60, 90, 120];
 
 export const ROOM_CODE_LENGTH = 4;
 // Niente lettere/cifre che si confondono (0/O, 1/I/L)
