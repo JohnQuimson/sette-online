@@ -22,7 +22,8 @@ const props = defineProps({
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
 const isOnline = (seat) => props.players.find((p) => p.seat === seat)?.online ?? false;
-const isBot = (seat) => props.players.find((p) => p.seat === seat)?.bot === true; // espulso: gioca il server
+const isBot = (seat) => props.players.find((p) => p.seat === seat)?.bot === true; // gioca il server
+const isAddedBot = (seat) => props.players.find((p) => p.seat === seat)?.addedBot === true; // aggiunto dall'host
 
 const n = computed(() => props.view.playerCount);
 
@@ -249,7 +250,12 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                      title="Dealer"
                      >D</span
                   >
-                  <span v-if="isBot(s.seat)" class="bot-tag" title="Espulso: gioca il computer">bot</span>
+                  <span
+                     v-if="isBot(s.seat)"
+                     class="bot-tag"
+                     :title="isAddedBot(s.seat) ? 'Bot: gioca il computer' : 'Espulso: gioca il computer'"
+                     >bot</span
+                  >
                   <span class="nm"
                      ><span v-if="lastWinner === s.seat" class="star" title="Ha preso l'ultima presa">★ </span
                      >{{ nameOf(s.seat) }}</span

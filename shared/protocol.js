@@ -8,7 +8,8 @@
 /** Messaggi dal server all'app */
 export const S = {
    WELCOME: 'welcome', // { seat, spectator } — il tuo posto al tavolo (seat null se stai solo guardando)
-   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot }], spectators: [{ id, name, cards }], phase, turnSeconds }
+   // players[].bot: gioca il computer; addedBot: è un bot aggiunto dall'host (altrimenti è un giocatore espulso)
+   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot, addedBot }], spectators: [{ id, name, cards }], phase, turnSeconds }
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    ERROR: 'error', // { code, message }
@@ -29,6 +30,7 @@ export const C = {
    CANCEL: 'cancel', // {} — solo l'host: chiude la partita (in corso o finita) e torna alla sala d'attesa
    KICK: 'kick', // { seat } o { spectator: id } — solo l'host: espelle un giocatore o uno spettatore (in sala d'attesa libera il posto; a partita
    //                          iniziata al suo posto gioca un bot)
+   ADD_BOT: 'add_bot', // {} — solo l'host, in sala d'attesa: aggiunge un giocatore bot (si toglie con KICK)
    SHOW_CARDS: 'show_cards', // { spectator: id, on: boolean } — solo l'host: uno spettatore vede (o smette di vedere) le mani di tutti
 };
 

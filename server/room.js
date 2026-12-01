@@ -14,6 +14,7 @@ import {
    autoAction,
    ACTIONS,
 } from '../shared/game.js';
+import { botAction, botDelayMs } from '../shared/bot.js';
 import { shuffle } from '../shared/rules.js';
 
 const STATE_KEY = 'state';
@@ -26,13 +27,29 @@ const TRICK_GRACE_MS = 1000; // dopo aver raccolto: il tempo dell'animazione
 const COLLECT_GRACE_MS = 2000; // a presa completa: gli altri leggono chi ha preso, poi tocca a chi raccoglie
 const DEAL_GRACE_MS = 3000; // mescolata prima di poter dare le carte
 const SUMMARY_GRACE_MS = 9000; // a fine mano il riepilogo dei punti: il dealer non deve avere fretta
-const BOT_DELAY_MS = 1300; // un bot (giocatore espulso) muove dopo un attimo, così si segue quello che fa
+// Nomi dei bot che l'host aggiunge (in sala d'attesa compaiono con l'etichetta "bot")
+const BOT_NAMES = [
+   'Gino',
+   'Pina',
+   'Tonio',
+   'Rosa',
+   'Beppe',
+   'Lella',
+   'Nando',
+   'Wanda',
+   'Ugo',
+   'Tina',
+   'Mimmo',
+   'Carla',
+];
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000; // una stanza rimasta vuota per 6 ore viene chiusa e cancellata
 
 /** Lo stato di una stanza nuova (e di una stanza appena chiusa). */
 const freshState = () => ({
    phase: 'lobby',
-   players: [], // [{ token, name, seat, bot? }] — bot: espulso a partita iniziata, gioca il server
+   // [{ token, name, seat, bot?, addedBot? }] — bot: gioca il server (espulso a partita iniziata, oppure
+   // addedBot: un bot aggiunto dall'host per arrivare al numero di giocatori)
+   players: [],
    banned: [], // token espulsi: non possono più entrare in questa stanza
    game: null, // vedi shared/game.js
    turnSeconds: 0, // secondi per mossa, 0 = nessun limite
@@ -175,6 +192,7 @@ export class Room extends Server {
       if (msg.type === C.CANCEL) return this.cancel(conn, player);
       if (msg.type === C.KICK) return this.kick(conn, player, msg);
       if (msg.type === C.SHOW_CARDS) return this.showCards(conn, player, msg);
+      if (msg.type === C.ADD_BOT) return this.addBot(conn, player);
       return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non previsto.');
    }
 
@@ -266,8 +284,8 @@ export class Room extends Server {
 
       this.state.phase = 'lobby';
       this.state.game = null;
-      // chi era stato espulso a partita iniziata (e giocava il bot) non torna in sala d'attesa
-      this.state.players = this.state.players.filter((p) => !p.bot);
+      // chi era stato espulso a partita iniziata (e giocava il bot) non torna in sala d'attesa; i bot aggiunti sì
+      this.state.players = this.state.players.filter((p) => !p.bot || p.addedBot);
       this.renumber();
       this.state.paused = false;
       this.state.pausedRemaining = null;
@@ -289,11 +307,17 @@ export class Room extends Server {
       const target = Number.isInteger(msg.seat) ? this.state.players.find((p) => p.seat === msg.seat) : null;
       if (!target) return this.deny(conn, ERRORS.BAD_REQUEST, 'Giocatore non trovato.');
       if (target.seat === 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Non puoi espellere te stesso.');
-      if (target.bot) return this.deny(conn, ERRORS.NOT_ALLOWED, `${target.name} è già stato espulso.`);
 
-      this.state.banned.push(target.token);
       const atTable = this.state.phase === 'playing' && this.state.game.phase === 'setup'; // ancora nessuna mano
       const inGame = this.state.phase === 'playing' && !atTable; // a mano iniziata il posto resta e gioca un bot
+      if (target.addedBot && inGame) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, `${target.name} è un bot: gioca fino alla fine della partita.`);
+      }
+      if (target.bot && !target.addedBot) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, `${target.name} è già stato espulso.`);
+      }
+
+      if (!target.addedBot) this.state.banned.push(target.token); // un bot tolto non ha un dispositivo da bloccare
       let backToLobby = false;
       if (inGame) {
          target.bot = true;
@@ -325,6 +349,26 @@ export class Room extends Server {
       if (backToLobby) this.broadcast(JSON.stringify({ type: S.CANCELLED, by: player.name }));
       this.broadcastLobby();
       this.broadcastGame();
+   }
+
+   /** L'host aggiunge un bot in sala d'attesa: occupa un posto come un giocatore qualsiasi. */
+   async addBot(conn, player) {
+      if (player.seat !== 0) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può aggiungere bot.');
+      }
+      if (this.state.phase !== 'lobby') {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'I bot si aggiungono in sala d’attesa, prima di iniziare.');
+      }
+      if (this.state.players.length >= MAX_PLAYERS) {
+         return this.deny(conn, ERRORS.ROOM_FULL, `La stanza è piena (massimo ${MAX_PLAYERS}).`);
+      }
+      const used = new Set(this.state.players.map((p) => p.name.toLowerCase()));
+      const free = BOT_NAMES.filter((n) => !used.has(n.toLowerCase()));
+      const name = free.length ? free[Math.floor(random() * free.length)] : `Bot ${this.state.players.length + 1}`;
+      const token = `bot-${crypto.randomUUID()}`; // nessun dispositivo lo usa: serve solo a distinguerlo
+      this.state.players.push({ token, name, seat: this.state.players.length, bot: true, addedBot: true });
+      await this.save();
+      this.broadcastLobby();
    }
 
    /** Salva il nuovo stato di gioco, riarma il timer e avvisa tutti. */
@@ -405,8 +449,9 @@ export class Room extends Server {
       if (!live) {
          s.deadline = null;
       } else if (this.isBotTurn()) {
-         // tocca a un bot: muove da solo dopo un attimo, anche senza timer
-         s.deadline = Date.now() + extraMs + BOT_DELAY_MS;
+         // tocca a un bot: "pensa" un attimo come una persona e poi muove da solo, anche senza timer
+         const view = viewFor(s.game, currentTurn(s.game));
+         s.deadline = Date.now() + extraMs + Math.round(botDelayMs(view, random));
       } else if (!s.turnSeconds) {
          s.deadline = null;
       } else {
@@ -481,7 +526,11 @@ export class Room extends Server {
 
       const seat = currentTurn(s.game);
       if (seat === null) return;
-      const result = applyAction(s.game, seat, autoAction(s.game, seat), { random });
+      // il bot decide da ciò che vede dal suo posto (mai le carte degli altri); chi ha lasciato scadere il tempo,
+      // invece, riceve la mossa automatica più semplice
+      const action = s.players[seat]?.bot ? botAction(viewFor(s.game, seat), random) : autoAction(s.game, seat);
+      let result = applyAction(s.game, seat, action, { random });
+      if (result.error) result = applyAction(s.game, seat, autoAction(s.game, seat), { random }); // per sicurezza
       if (result.error) return;
       await this.commit(result.state);
    }
@@ -574,6 +623,7 @@ export class Room extends Server {
                online: p.bot ? true : online.has(p.token),
                host: p.seat === 0,
                bot: p.bot === true,
+               addedBot: p.addedBot === true,
             })),
          }),
          excludeId ? [excludeId] : [],

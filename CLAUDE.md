@@ -139,7 +139,7 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    Annulla partita. Su telefono suono e link non sono più in barra. **Carte agli spettatori**: di base chi guarda non vede
    nessuna mano. L'host, persona per persona (occhio accanto a ogni spettatore in "Espelli e spettatori",
    [KickDialog.vue](src/components/KickDialog.vue)), può far vedere a uno spettatore le mani di tutti: `C.SHOW_CARDS
-   { spectator: id, on }`, token in `state.cardViewers` (salvato; decade con espulsione o se diventa giocatore).
+{ spectator: id, on }`, token in `state.cardViewers` (salvato; decade con espulsione o se diventa giocatore).
    `viewFor(state, -1, { reveal: true })` aggiunge `view.hands` (la chiave non esiste per nessun altro, nemmeno per i
    giocatori; test in `game.test.js`); `sendGame` la dà solo a chi è in `cardViewers`. Lo sanno tutti: `lobby.spectators[].cards`
    e l'etichetta con l'occhio "Marco vede le carte" accanto a "Mano N/14". Lo spettatore autorizzato vede
@@ -166,6 +166,15 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    ha il pannello "Questa stanza non esiste". **Configurazione**: in locale il PIN sta in `.dev.vars` (`CREATE_PIN=1234`, il
    file è in `.gitignore`); sul Worker pubblicato si imposta **una sola volta** con `npx wrangler secret put CREATE_PIN` (resta
    tra un deploy e l'altro). Senza segreto nessuno può creare stanze (`not_configured`, 503). Migrazione `v3` per la classe `Gate`.
+   **Bot da aggiungere** (01/12): in sala d'attesa l'host tocca "Aggiungi bot" (`C.ADD_BOT`, nome a caso tra `BOT_NAMES`,
+   `player.bot` + `player.addedBot`, token finto `bot-…`) per arrivare al minimo o giocare da solo; "Togli" lo rimuove
+   (`C.KICK`, senza ban). A partita iniziata un bot aggiunto non si espelle; annullando la partita i bot aggiunti restano
+   seduti (gli espulsi no). Il cervello è [shared/bot.js](shared/bot.js) (`botAction(view, random)`, testato in
+   [shared/bot.test.js](shared/bot.test.js)): **riceve solo `viewFor(state, posto)`**, quindi non conosce le carte degli altri né il mazzo. Si ricorda "più o meno" le carte uscite nelle prese precedenti della mano (`view.played`, pubblico, si azzera a ogni mano; `BOT_STYLE.recall`: briscole 92%, carte alte 85%, basse 45%; il ricordo di una carta è fisso per tutta la mano) e riconosce la carta **padrona** (tutte le più alte del seme note: sue, uscite o la briscola scoperta), es. uscito l'asso di briscola il K è presa sicura. Dichiara stimando le prese dalla mano
+   (`expectedTricks`), poi gioca per fare esattamente quanto ha dichiarato. Un solo livello: sbaglia "da persona"
+   (`BOT_STYLE`: rumore nella stima, ±1 a sensazione, ogni tanto una carta a caso). Misurato bot contro bot: dichiarazioni
+   indovinate ~52–61% (senza errori ~58–69%). Pensa 1–3,5 s prima di muovere (`botDelayMs`, usato in `arm`). Anche i
+   giocatori espulsi ora giocano con questo bot; chi lascia scadere il tempo riceve ancora `autoAction`.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

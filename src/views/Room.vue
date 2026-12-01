@@ -86,6 +86,7 @@ const setPause = (paused) => send({ type: C.PAUSE, paused });
 const deal = () => send({ type: C.DEAL });
 const collect = () => send({ type: C.COLLECT });
 const cancelGame = () => send({ type: C.CANCEL });
+const addBot = () => send({ type: C.ADD_BOT });
 // `target`: il posto di un giocatore, oppure { seat } o { spectator: id }
 const kickPlayer = (target) => {
    confirmKick.value = null;
@@ -261,9 +262,14 @@ onBeforeUnmount(() => {
                   <span class="seat-name">{{ p.name }}</span>
                   <span v-if="p.seat === mySeat" class="tag">tu</span>
                   <span v-if="p.host" class="tag host">crea la partita</span>
+                  <span v-if="p.addedBot" class="tag bot" title="Gioca il computer">bot</span>
 
+                  <!-- Un bot si toglie con un tocco (si può sempre rimettere) -->
+                  <button v-if="isHost && p.addedBot" type="button" class="link kick" @click="kickPlayer(p.seat)">
+                     Togli<span class="sr-only"> {{ p.name }}</span>
+                  </button>
                   <!-- Solo l'host può espellere: prima si chiede conferma -->
-                  <template v-if="isHost && !p.host">
+                  <template v-else-if="isHost && !p.host">
                      <span v-if="confirmKick === p.seat" class="kick-confirm">
                         <button type="button" class="link danger" @click="kickPlayer(p.seat)">Sì, espelli</button>
                         <button type="button" class="link" @click="confirmKick = null">No</button>
@@ -276,6 +282,10 @@ onBeforeUnmount(() => {
                <li v-for="n in emptySeats" :key="'empty' + n" class="seat empty">
                   <span class="dot"></span>
                   <span class="seat-name">posto libero</span>
+                  <!-- l'host può riempire un posto con un bot -->
+                  <button v-if="isHost && n === 1" type="button" class="link kick add-bot" @click="addBot">
+                     Aggiungi bot
+                  </button>
                </li>
             </ol>
 
@@ -317,6 +327,7 @@ onBeforeUnmount(() => {
             <p v-else-if="!spectator" class="hint muted">
                <template v-if="missing > 0">
                   Servono almeno {{ MIN_PLAYERS }} giocatori: ne mancano {{ missing }}.
+                  <template v-if="isHost">Se non arriva nessuno, aggiungi dei bot.</template>
                </template>
                <template v-else-if="isHost">Ci siete tutti? Avvia la partita: vi sedete al tavolo.</template>
                <template v-else>Aspettiamo che {{ players[0]?.name }} avvii la partita.</template>
@@ -576,6 +587,15 @@ onBeforeUnmount(() => {
    border-radius: 999px;
    background: var(--c-surface-2);
    color: var(--c-muted);
+}
+
+.tag.bot {
+   background: #1d2a36;
+   color: #8ec5ff;
+}
+
+.add-bot {
+   color: var(--c-accent-soft);
 }
 
 .tag.host {
