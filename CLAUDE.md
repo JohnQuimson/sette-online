@@ -175,6 +175,11 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    (`BOT_STYLE`: rumore nella stima, ±1 a sensazione, ogni tanto una carta a caso). Misurato bot contro bot: dichiarazioni
    indovinate ~52–61% (senza errori ~58–69%). Pensa 1–3,5 s prima di muovere (`botDelayMs`, usato in `arm`). Anche i
    giocatori espulsi ora giocano con questo bot; chi lascia scadere il tempo riceve ancora `autoAction`.
+   **Tutorial** (01/12): pagina `/tutorial` ([Tutorial.vue](src/views/Tutorial.vue)), raggiungibile dal link "Tutorial" in
+   basso a sinistra nella Home. Guida semplice per chi non conosce il gioco (anche bambini): il gioco in una frase, quattro parole
+   (mano, presa, dealer, briscola), 10 passi numerati con illustrazioni fatte con i componenti veri (carte `PlayingCard`, tavolo,
+   dichiarazioni, punti), un "Prova tu" interattivo (tocca la carta che vince la presa, 3 esempi) e come si fa su questo sito.
+   Le regole sono quelle di REGOLE.md: se cambiano, vanno aggiornate anche lì.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

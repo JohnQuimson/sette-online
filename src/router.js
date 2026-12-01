@@ -2,9 +2,11 @@ import { createRouter, createWebHistory } from 'vue-router';
 import { isValidRoomCode } from '@shared/protocol.js';
 import Home from './views/Home.vue';
 import Room from './views/Room.vue';
+import Tutorial from './views/Tutorial.vue';
 
 const routes = [
    { path: '/', component: Home },
+   { path: '/tutorial', component: Tutorial },
    {
       // Link da condividere: /r/K7XQ
       path: '/r/:code',

@@ -110,7 +110,24 @@ function join() {
          </form>
       </section>
 
-      <footer class="signature" aria-label="Autore">© 2026 · John H. Quimson</footer>
+      <footer class="home-foot">
+         <router-link to="/tutorial" class="tutorial-link">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+               <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+               <path
+                  d="M9.5 9.2a2.6 2.6 0 115 .9c0 1.6-2.5 1.8-2.5 3.6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+               />
+               <circle cx="12" cy="17" r="1.2" fill="currentColor" />
+            </svg>
+            Tutorial
+         </router-link>
+         <span class="signature">© 2026 · John H. Quimson</span>
+         <span aria-hidden="true"></span>
+      </footer>
    </main>
 </template>
 
@@ -174,6 +191,43 @@ h1 {
    flex: 1;
    height: 1px;
    background: var(--c-line);
+}
+
+.home-foot {
+   margin-top: auto;
+   display: grid;
+   grid-template-columns: 1fr auto 1fr;
+   align-items: end;
+   gap: 8px;
+}
+
+/* nel piede della Home la firma non si sposta da sola: ci pensa la griglia */
+.home-foot .signature {
+   margin-top: 0;
+   padding-top: 0;
+}
+
+.tutorial-link {
+   justify-self: start;
+   display: inline-flex;
+   align-items: center;
+   gap: 6px;
+   padding: 8px 4px;
+   min-height: 44px;
+   color: var(--c-muted);
+   font-size: 0.95rem;
+   font-weight: 600;
+   text-decoration: none;
+}
+
+.tutorial-link:hover {
+   color: var(--c-accent);
+}
+
+.tutorial-link:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+   border-radius: 8px;
 }
 
 .create {
