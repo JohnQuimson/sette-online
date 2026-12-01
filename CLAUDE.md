@@ -97,8 +97,10 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    dei punti per mano (colori validati con il validatore dataviz, un colore per posto). Le statistiche sono funzioni pure in
    [shared/stats.js](shared/stats.js), testate. L'host può **espellere** (`C.KICK`): in sala d'attesa il posto si libera e i
    posti si rinumerano (il server rimanda `welcome` a tutti); a partita iniziata il posto resta e gioca un **bot**
-   (`player.bot`: muove da solo dopo 1,3 s con `autoAction`; i bot spariscono quando l'host annulla). L'espulso finisce in
-   `state.banned` (per token) e non rientra più. **Profili con PIN**: opzionali (si può sempre entrare da ospite). Un profilo è
+   (`player.bot`: muove da solo dopo 1,3 s con `autoAction`; i bot spariscono quando l'host annulla). L'espulso viene
+   **solo fatto uscire, nessun divieto** (modifica 01/12): dal link può rientrare; in sala d'attesa come ultimo arrivato, a mano
+   iniziata riprende il suo posto dal bot (`onConnect`: `player.bot = false`); in app il pannello "Sei stato fatto uscire" ha il
+   pulsante "Rientra". Non esiste più `state.banned`. **Profili con PIN**: opzionali (si può sempre entrare da ospite). Un profilo è
    un Durable Object `Profile` ([server/profile.js](server/profile.js), API `/api/profile/register|login` in
    [server/index.js](server/index.js)) con nome, impronta PBKDF2 del PIN (4–6 cifre) e **token**: accedendo da un altro
    dispositivo si riceve lo stesso token, quindi si rientra allo stesso posto (le stanze non sanno nulla dei profili).
@@ -117,7 +119,7 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    (nessun salvataggio, max `MAX_SPECTATORS` = 20). Riceve `viewFor(game, -1)`: solo ciò che è pubblico, mai le mani
    (`view.spectator`, `view.seat = -1`, `view.pov = 0` per disporre il tavolo). Non può fare nessuna azione. Se il token
    del dispositivo è già di un giocatore, rientra al suo posto anche con il link per guardare. L'host vede chi guarda
-   (`lobby.spectators`, senza token), può espellerlo (`C.KICK { spectator: id }`, token in `banned`) e in sala d'attesa chi
+   (`lobby.spectators`, senza token), può farlo uscire (`C.KICK { spectator: id }`, senza divieto) e in sala d'attesa chi
    guardava può passare a giocare ("Voglio giocare").
    **Telefono: icona ⓘ e stanze abbandonate** (30/11): sotto i 600px di larghezza o i 540px di altezza (telefono, in
    verticale e in orizzontale) la carta più bassa e i dati secondari (codice stanza, prese in palio, passo, spettatori)
@@ -169,17 +171,39 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    **Bot da aggiungere** (01/12): in sala d'attesa l'host tocca "Aggiungi bot" (`C.ADD_BOT`, nome a caso tra `BOT_NAMES`,
    `player.bot` + `player.addedBot`, token finto `bot-…`) per arrivare al minimo o giocare da solo; "Togli" lo rimuove
    (`C.KICK`, senza ban). A partita iniziata un bot aggiunto non si espelle; annullando la partita i bot aggiunti restano
-   seduti (gli espulsi no). Il cervello è [shared/bot.js](shared/bot.js) (`botAction(view, random)`, testato in
-   [shared/bot.test.js](shared/bot.test.js)): **riceve solo `viewFor(state, posto)`**, quindi non conosce le carte degli altri né il mazzo. Si ricorda "più o meno" le carte uscite nelle prese precedenti della mano (`view.played`, pubblico, si azzera a ogni mano; `BOT_STYLE.recall`: briscole 92%, carte alte 85%, basse 45%; il ricordo di una carta è fisso per tutta la mano) e riconosce la carta **padrona** (tutte le più alte del seme note: sue, uscite o la briscola scoperta), es. uscito l'asso di briscola il K è presa sicura. Dichiara stimando le prese dalla mano
-   (`expectedTricks`), poi gioca per fare esattamente quanto ha dichiarato. Un solo livello: sbaglia "da persona"
-   (`BOT_STYLE`: rumore nella stima, ±1 a sensazione, ogni tanto una carta a caso). Misurato bot contro bot: dichiarazioni
-   indovinate ~52–61% (senza errori ~58–69%). Pensa 1–3,5 s prima di muovere (`botDelayMs`, usato in `arm`). Anche i
-   giocatori espulsi ora giocano con questo bot; chi lascia scadere il tempo riceve ancora `autoAction`.
+   seduti (gli espulsi no). Il cervello è [shared/bot.js](shared/bot.js) (`botAction(view, random, { level })`, testato in
+   [shared/bot.test.js](shared/bot.test.js)): **riceve solo `viewFor(state, posto)`**, quindi non conosce le carte degli altri né
+   il mazzo. Due livelli: **`strong` (di base)** e `easy` (il vecchio bot a regole, con errori "da persona" in `BOT_STYLE`, tenuto
+   per i test e come riferimento). **Il bot forte** ([shared/bot-mc.js](shared/bot-mc.js)) simula la mano (Monte Carlo): ipotizza le
+   carte non viste distribuendole agli altri **rispettando i semi che non hanno più** (chi non ha risposto al seme di una presa;
+   per questo la vista ora ha `view.tricks`, le prese chiuse della mano con chi ha giocato cosa) e preferendo le mani coerenti con
+   **le dichiarazioni già fatte** (`worldWeight`); poi, per ogni mossa possibile, fa giocare tutti fino a fine mano (`pickCard`: una
+   strategia a regole che punta a fare esattamente le prese dichiarate) e sceglie la dichiarazione o la carta che rende più punti,
+   cioè indovina più spesso. Parametri in `MC` (`worldsBid` 300, `worldsPlay` 200, `oracle` 3: con 3 carte o meno prova ogni carta
+   nelle simulazioni). Una decisione costa ~5–10 ms. **Misurato** (bot contro bot, partite 4–7 giocatori): il vecchio bot indovina
+   il 57% (6 errori su 14 mani); il forte il **~74% contro altri forti** (3,7 errori a partita) e **~80% contro avversari meno
+   coerenti** (2,6–3 errori). Il limite fisico è vicino: per la regola del dealer in ogni mano almeno un giocatore sbaglia
+   (a 4 giocatori il 25% delle dichiarazioni, a 7 il 14%), cioè ~2,7 errori a testa a partita anche tra giocatori perfetti;
+   più simulazioni o più "prove di ogni carta" non cambiano più il risultato (+0,3%), il resto è fortuna. Pensa 1–3,5 s prima di
+   muovere (`botDelayMs`, usato in `arm`). Anche i giocatori espulsi giocano con questo bot; chi lascia scadere il tempo riceve
+   ancora `autoAction`. Per misurare: gioca N partite con `botAction` e conta `history[].bids` contro `taken` (vedi i test).
    **Tutorial** (01/12): pagina `/tutorial` ([Tutorial.vue](src/views/Tutorial.vue)), raggiungibile dal link "Tutorial" in
    basso a sinistra nella Home. Guida semplice per chi non conosce il gioco (anche bambini): il gioco in una frase, quattro parole
    (mano, presa, dealer, briscola), 10 passi numerati con illustrazioni fatte con i componenti veri (carte `PlayingCard`, tavolo,
    dichiarazioni, punti), un "Prova tu" interattivo (tocca la carta che vince la presa, 3 esempi) e come si fa su questo sito.
    Le regole sono quelle di REGOLE.md: se cambiano, vanno aggiornate anche lì.
+   **Storico, raccolta automatica, cambio nome** (01/12): (1) **Storico**: a fine partita la stanza scrive una voce nel Durable
+   Object `History` ([server/history.js](server/history.js), un'istanza sola per tutto il sito, migrazione `v4`): data, codice
+   stanza e, per ogni giocatore, nome, bot sì/no, posizione (a pari merito), punti, **mani centrate** (dichiarate = prese,
+   `exact` di `seatStats`) e prese totali. Si scrive una volta sola (`state.recorded`), le partite annullate non entrano, un
+   errore di scrittura non ferma il gioco. `GET /api/history` dà le ultime 100; la pagina `/storico`
+   ([History.vue](src/views/History.vue)) le mostra dalla più recente, con il link "Storico" in basso a destra nella Home.
+   **È pubblica**: chi ha l'indirizzo del sito la vede. (2) **Raccolta automatica**: a presa completa, se chi ha vinto non
+   tocca "Raccogli carte", dopo 5 s dalla comparsa del pulsante (`COLLECT_READY_MS` 1,2 s + `COLLECT_AUTO_MS` 5 s) il server
+   raccoglie da solo (`arm` in `collecting`, anche senza timer per mossa; non mostra il conto alla rovescia). (3) **Cambio nome**
+   (`C.RENAME`): giocatori e spettatori lo cambiano **solo in sala d'attesa** ("Cambia nome" sotto i posti); a partita iniziata,
+   anche al tavolo, il server rifiuta. Il nome nuovo si salva sul dispositivo e `connectRoom` rilegge il nome a ogni
+   riconnessione, così non torna indietro.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

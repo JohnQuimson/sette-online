@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onBeforeUnmount } from 'vue';
+import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
 import { S, C, ERRORS, cleanName } from '@shared/protocol.js';
@@ -31,10 +31,14 @@ const notice = ref(null); // avviso in sala d'attesa, es. "Anna ha annullato la 
 const copied = ref(false);
 const toast = ref(''); // breve conferma, es. "Link copiato"
 let toastTimer = null;
-const kicked = ref(false); // l'host ti ha espulso da questa stanza
+const kicked = ref(false); // l'host ti ha fatto uscire dalla stanza (puoi rientrare)
 const notFound = ref(false); // la stanza non esiste (si crea solo con il PIN del creatore)
 const confirmKick = ref(null); // posto del giocatore che l'host sta per espellere (sala d'attesa)
 const profileName = isProfile() ? getSavedName() : '';
+const myName = ref(''); // il nome con cui sono in questa stanza (cambia se lo cambio in sala d'attesa)
+const renaming = ref(false);
+const newName = ref('');
+const renameField = ref(null);
 
 let socket = null;
 
@@ -109,13 +113,39 @@ function join(chosen, opts = {}) {
 function connect(name, watching) {
    status.value = 'connecting';
    spectator.value = watching;
-   socket = connectRoom(props.code, name, handleMessage, { spectator: watching });
+   myName.value = name;
+   socket = connectRoom(props.code, () => myName.value, handleMessage, { spectator: watching });
    socket.addEventListener('open', () => (status.value = 'open'));
    socket.addEventListener('close', (event) => {
       status.value = 'closed';
       // stanza piena o partita iniziata: inutile riprovare
       if (event.code === 4000) socket.close();
    });
+}
+
+// Cambiare nome: solo in sala d'attesa (il server rifiuta a partita iniziata)
+async function startRename() {
+   newName.value = myName.value;
+   renaming.value = true;
+   await nextTick();
+   renameField.value?.select();
+}
+function confirmRename() {
+   const name = cleanName(newName.value);
+   if (!name) return;
+   renaming.value = false;
+   if (name === myName.value) return;
+   myName.value = name;
+   saveName(name); // il prossimo ingresso da questo dispositivo usa il nome nuovo
+   send({ type: C.RENAME, name });
+   flash('Nome cambiato');
+}
+
+// Fatto uscire dall'host: si può rientrare (di nuovo come giocatore, o a guardare se era così)
+function rejoin() {
+   kicked.value = false;
+   game.value = null;
+   connect(myName.value || cleanName(getSavedName()), spectator.value);
 }
 
 // Chi guardava può mettersi a giocare, finché si è in sala d'attesa e c'è posto
@@ -206,7 +236,8 @@ onBeforeUnmount(() => {
       <!-- Espulso dall'host -->
       <section v-else-if="kicked" class="panel kicked" role="alert">
          <h2>Sei stato rimosso dalla stanza</h2>
-         <p class="muted">Chi ha creato la stanza ti ha espulso: non puoi più rientrare in questa partita.</p>
+         <p class="muted">Chi ha creato la stanza ti ha fatto uscire. Se vuoi, puoi rientrare.</p>
+         <button type="button" class="btn btn-primary btn-lg" @click="rejoin">Rientra</button>
          <router-link to="/" class="btn btn-lg">Torna all'inizio</router-link>
       </section>
 
@@ -310,6 +341,25 @@ onBeforeUnmount(() => {
                </ul>
             </div>
 
+            <!-- Il proprio nome si cambia finché si aspetta; a partita iniziata no -->
+            <div class="rename">
+               <form v-if="renaming" class="rename-form" @submit.prevent="confirmRename">
+                  <label for="new-name" class="sr-only">Il tuo nome</label>
+                  <input
+                     id="new-name"
+                     ref="renameField"
+                     v-model="newName"
+                     class="input"
+                     maxlength="20"
+                     autocomplete="off"
+                     placeholder="Il tuo nome"
+                  />
+                  <button type="submit" class="btn" :disabled="!newName.trim()">Salva</button>
+                  <button type="button" class="link" @click="renaming = false">Annulla</button>
+               </form>
+               <button v-else type="button" class="link" @click="startRename">Cambia nome</button>
+            </div>
+
             <div class="timer-setting">
                <TimerSelect v-if="isHost" :model-value="turnSeconds" @update:model-value="setTurnSeconds" />
                <p v-else class="muted">
@@ -367,6 +417,22 @@ onBeforeUnmount(() => {
    max-width: 1680px;
    padding: 4px 16px 8px;
    gap: 0;
+}
+
+.rename {
+   margin-top: 6px;
+}
+
+.rename-form {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: 8px 12px;
+}
+
+.rename-form .input {
+   flex: 1;
+   min-width: 160px;
 }
 
 .invites {

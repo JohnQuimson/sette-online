@@ -3,10 +3,12 @@ import { isValidRoomCode } from '@shared/protocol.js';
 import Home from './views/Home.vue';
 import Room from './views/Room.vue';
 import Tutorial from './views/Tutorial.vue';
+import History from './views/History.vue';
 
 const routes = [
    { path: '/', component: Home },
    { path: '/tutorial', component: Tutorial },
+   { path: '/storico', component: History },
    {
       // Link da condividere: /r/K7XQ
       path: '/r/:code',

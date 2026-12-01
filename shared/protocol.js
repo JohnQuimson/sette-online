@@ -31,6 +31,7 @@ export const C = {
    KICK: 'kick', // { seat } o { spectator: id } — solo l'host: espelle un giocatore o uno spettatore (in sala d'attesa libera il posto; a partita
    //                          iniziata al suo posto gioca un bot)
    ADD_BOT: 'add_bot', // {} — solo l'host, in sala d'attesa: aggiunge un giocatore bot (si toglie con KICK)
+   RENAME: 'rename', // { name } — in sala d'attesa, giocatori e spettatori: cambia il proprio nome (a partita iniziata no)
    SHOW_CARDS: 'show_cards', // { spectator: id, on: boolean } — solo l'host: uno spettatore vede (o smette di vedere) le mani di tutti
 };
 
@@ -40,7 +41,7 @@ export const ERRORS = {
    BAD_REQUEST: 'bad_request',
    NOT_FOUND: 'not_found', // la stanza non esiste (si crea solo con il PIN del creatore)
    NOT_ALLOWED: 'not_allowed', // azione non permessa (fuori turno, carta non valida, …)
-   KICKED: 'kicked', // l'host ti ha espulso: la stanza non ti accetta più
+   KICKED: 'kicked', // l'host ti ha fatto uscire (puoi rientrare dal link)
 };
 
 /** Secondi per mossa che l'host può scegliere (0 = nessun limite). */

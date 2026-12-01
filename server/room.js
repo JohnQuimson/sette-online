@@ -15,7 +15,8 @@ import {
    ACTIONS,
 } from '../shared/game.js';
 import { botAction, botDelayMs } from '../shared/bot.js';
-import { shuffle } from '../shared/rules.js';
+import { shuffle, ranking } from '../shared/rules.js';
+import { seatStats } from '../shared/stats.js';
 
 const STATE_KEY = 'state';
 
@@ -24,6 +25,8 @@ const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 // Dopo una presa il tavolo resta visibile qualche secondo: il tempo di chi apre la presa dopo parte da lì
 const TRICK_GRACE_MS = 1000; // dopo aver raccolto: il tempo dell'animazione
+const COLLECT_READY_MS = 1200; // quando in app compare "Raccogli carte" (vedi COLLECT_READY_MS in Game.vue)
+const COLLECT_AUTO_MS = 5000; // dopo tanto che chi ha vinto non raccoglie, le carte si raccolgono da sole
 const COLLECT_GRACE_MS = 2000; // a presa completa: gli altri leggono chi ha preso, poi tocca a chi raccoglie
 const DEAL_GRACE_MS = 3000; // mescolata prima di poter dare le carte
 const SUMMARY_GRACE_MS = 9000; // a fine mano il riepilogo dei punti: il dealer non deve avere fretta
@@ -50,12 +53,12 @@ const freshState = () => ({
    // [{ token, name, seat, bot?, addedBot? }] — bot: gioca il server (espulso a partita iniziata, oppure
    // addedBot: un bot aggiunto dall'host per arrivare al numero di giocatori)
    players: [],
-   banned: [], // token espulsi: non possono più entrare in questa stanza
    game: null, // vedi shared/game.js
    turnSeconds: 0, // secondi per mossa, 0 = nessun limite
    paused: false,
    deadline: null, // quando scade il turno in corso (ms), null se non c'è timer o è in pausa
    pausedRemaining: null, // ms che restavano quando l'host ha messo in pausa
+   recorded: false, // la partita in corso è già finita nello storico (si scrive una volta sola)
    cardViewers: [], // token degli spettatori che l'host ha autorizzato a vedere le mani di tutti
    emptySince: null, // da quando non c'è più nessuno collegato (ms): dopo ROOM_TTL_MS la stanza si chiude
 });
@@ -110,9 +113,6 @@ export class Room extends Server {
       if (!isValidRoomCode(this.name) || !/^[\w-]{16,64}$/.test(token) || !name) {
          return this.reject(conn, ERRORS.BAD_REQUEST, 'Richiesta non valida.');
       }
-      if (this.state.banned.includes(token)) {
-         return this.reject(conn, ERRORS.KICKED, 'Sei stato rimosso da questa stanza.');
-      }
       // una stanza nasce solo con il PIN del creatore: senza giocatori serve il codice riservato dal cancello
       if (
          !this.state.players.length &&
@@ -148,6 +148,10 @@ export class Room extends Server {
          this.state.cardViewers = this.state.cardViewers.filter((t) => t !== token); // ora gioca: niente vista sulle mani
       } else if (this.state.phase === 'lobby') {
          player.name = name; // in sala d'attesa si può cambiare nome rientrando
+      } else if (player.bot && !player.addedBot) {
+         // espulso a partita iniziata: se riapre il link riprende il suo posto, che il bot teneva al caldo
+         player.bot = false;
+         if (this.state.game && currentTurn(this.state.game) === player.seat) await this.arm();
       }
 
       await this.save();
@@ -176,10 +180,13 @@ export class Room extends Server {
       } catch {
          msg = null;
       }
+      // chi guarda non è un giocatore, ma il nome lo può cambiare lo stesso
+      if (!player && msg?.type === C.RENAME && conn.state?.spectator) return this.rename(conn, null, msg);
       if (!player || !msg || typeof msg !== 'object')
          return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non valido.');
 
       if (msg.type === C.START) return this.start(conn, player);
+      if (msg.type === C.RENAME) return this.rename(conn, player, msg);
       if (msg.type === C.DRAW) return this.drawForDealer(conn, player);
       if (msg.type === C.SHUFFLE_SEATS) return this.shuffleSeats(conn, player);
       if (msg.type === C.BEGIN) return this.begin(conn, player);
@@ -207,10 +214,27 @@ export class Room extends Server {
       }
 
       this.state.game = setupGame(this.state.players.length);
+      this.state.recorded = false;
       this.state.phase = 'playing';
       await this.save();
       this.broadcastLobby();
       this.broadcastGame();
+   }
+
+   /** Cambia il proprio nome. Solo in sala d'attesa: a partita iniziata (anche al tavolo) i nomi restano com'erano. */
+   async rename(conn, player, msg) {
+      if (this.state.phase !== 'lobby') {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Il nome si cambia solo in sala d’attesa, prima di iniziare.');
+      }
+      const name = cleanName(msg.name);
+      if (!name) return this.deny(conn, ERRORS.BAD_REQUEST, 'Scrivi un nome.');
+      if (player) {
+         player.name = name;
+         await this.save();
+      } else {
+         conn.setState({ ...conn.state, name }); // chi guarda: il nome vive nella connessione
+      }
+      this.broadcastLobby();
    }
 
    /** Al tavolo prima della prima mano, e solo l'host: altrimenti si avvisa chi ha provato. */
@@ -299,7 +323,8 @@ export class Room extends Server {
 
    /**
     * L'host espelle un giocatore. In sala d'attesa il posto si libera; a partita iniziata il posto resta
-    * (la partita non può continuare con meno giocatori) e gioca un bot. L'espulso non può più rientrare.
+    * (la partita non può continuare con meno giocatori) e gioca un bot. L'espulso viene solo fatto uscire: se riapre il
+    * link rientra (in sala d'attesa come ultimo arrivato, a partita iniziata riprende il suo posto dal bot).
     */
    async kick(conn, player, msg) {
       if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può espellere.');
@@ -317,7 +342,6 @@ export class Room extends Server {
          return this.deny(conn, ERRORS.NOT_ALLOWED, `${target.name} è già stato espulso.`);
       }
 
-      if (!target.addedBot) this.state.banned.push(target.token); // un bot tolto non ha un dispositivo da bloccare
       let backToLobby = false;
       if (inGame) {
          target.bot = true;
@@ -335,7 +359,7 @@ export class Room extends Server {
          }
       }
 
-      // l'espulso viene scollegato e, con il token bandito, non rientra
+      // l'espulso viene scollegato (nessun divieto: può rientrare dal link)
       for (const c of this.getConnections()) {
          if (c.state?.token !== target.token) continue;
          this.send(c, { type: S.ERROR, code: ERRORS.KICKED, message: 'Sei stato rimosso dalla stanza.' });
@@ -379,6 +403,10 @@ export class Room extends Server {
       const countBids = (g) => g.bids.filter((b) => b !== null).length;
       const bidChanged = prev.phase === 'bidding' && game.phase === 'bidding' && countBids(prev) === countBids(game);
       this.state.game = game;
+      if (game.phase === 'finished' && !this.state.recorded) {
+         this.state.recorded = true;
+         await this.recordGame(game);
+      }
       if (bidChanged) {
          await this.save();
          this.broadcastGame();
@@ -392,6 +420,35 @@ export class Room extends Server {
       await this.arm(grace);
       await this.save();
       this.broadcastGame();
+   }
+
+   /** Scrive la partita finita nello storico: chi c'era, punti, mani centrate, classifica. Un errore qui non ferma il gioco. */
+   async recordGame(game) {
+      try {
+         const stats = seatStats(game.history, game.playerCount);
+         const places = ranking(game.totals);
+         const players = this.state.players
+            .map((p) => ({
+               name: p.name,
+               bot: p.bot === true,
+               seat: p.seat,
+               place: places.find((r) => r.seat === p.seat)?.place ?? null,
+               points: game.totals[p.seat],
+               exact: stats[p.seat].exact, // mani in cui ha preso esattamente quanto dichiarato
+               hands: stats[p.seat].hands,
+               taken: stats[p.seat].taken,
+            }))
+            .sort((a, b) => a.place - b.place || a.seat - b.seat);
+         const endedAt = Date.now();
+         await this.env.History.get(this.env.History.idFromName('history')).add({
+            id: `${this.name}-${endedAt}`,
+            room: this.name,
+            endedAt,
+            players,
+         });
+      } catch (error) {
+         console.error('storico: partita non salvata', error);
+      }
    }
 
    // ---------- impostazioni, pausa e timer ----------
@@ -452,6 +509,9 @@ export class Room extends Server {
          // tocca a un bot: "pensa" un attimo come una persona e poi muove da solo, anche senza timer
          const view = viewFor(s.game, currentTurn(s.game));
          s.deadline = Date.now() + extraMs + Math.round(botDelayMs(view, random));
+      } else if (s.game.phase === 'collecting') {
+         // presa completa: se chi ha vinto non la raccoglie, si raccoglie da sola (anche senza timer per mossa)
+         s.deadline = Date.now() + (remainingMs ?? COLLECT_READY_MS + COLLECT_AUTO_MS);
       } else if (!s.turnSeconds) {
          s.deadline = null;
       } else {
@@ -460,12 +520,11 @@ export class Room extends Server {
       await this.schedule();
    }
 
-   /** L'host espelle uno spettatore: non può più rientrare a guardare. */
+   /** L'host fa uscire uno spettatore. Se riapre il link può rientrare a guardare. */
    async kickSpectator(conn, id) {
       const target = [...this.getConnections()].find((c) => c.id === id && c.state?.spectator);
       if (!target) return this.deny(conn, ERRORS.BAD_REQUEST, 'Spettatore non trovato.');
       const token = target.state.token;
-      if (!this.state.banned.includes(token)) this.state.banned.push(token);
       this.state.cardViewers = this.state.cardViewers.filter((t) => t !== token);
       for (const c of this.getConnections()) {
          if (c.state?.token !== token) continue;
@@ -589,13 +648,15 @@ export class Room extends Server {
    timerInfo() {
       const s = this.state;
       // il bot non ha un conto alla rovescia da mostrare
-      const remainingMs = this.isBotTurn()
-         ? null
-         : s.paused
-           ? s.pausedRemaining
-           : s.deadline === null
-             ? null
-             : Math.max(0, s.deadline - Date.now());
+      const collecting = s.game?.phase === 'collecting'; // la raccolta automatica non mostra il tempo
+      const remainingMs =
+         this.isBotTurn() || collecting
+            ? null
+            : s.paused
+              ? s.pausedRemaining
+              : s.deadline === null
+                ? null
+                : Math.max(0, s.deadline - Date.now());
       return { seconds: s.turnSeconds, paused: s.paused, remainingMs };
    }
 

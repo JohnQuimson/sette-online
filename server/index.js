@@ -7,6 +7,7 @@ import { isValidPin, profileKey } from '../shared/profile.js';
 export { Room } from './room.js';
 export { Profile } from './profile.js';
 export { Gate } from './gate.js';
+export { History } from './history.js';
 
 const json = (body, status = 200) =>
    new Response(JSON.stringify(body), {
@@ -53,12 +54,20 @@ async function createRoomApi(request, env) {
    return json(result, result.error ? (STATUS[result.error] ?? 400) : 200);
 }
 
+/** GET /api/history: le ultime partite finite, dalla più recente. */
+async function historyApi(request, env) {
+   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+   const games = await env.History.get(env.History.idFromName('history')).list(100);
+   return json({ games });
+}
+
 export default {
    async fetch(request, env) {
       const { pathname } = new URL(request.url);
       if (pathname === '/api/profile/register') return profileApi(request, env, 'register');
       if (pathname === '/api/profile/login') return profileApi(request, env, 'login');
       if (pathname === '/api/rooms') return createRoomApi(request, env);
+      if (pathname === '/api/history') return historyApi(request, env);
       return (await routePartykitRequest(request, env)) ?? new Response('Not found', { status: 404 });
    },
 };

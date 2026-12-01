@@ -143,6 +143,7 @@ function dealHand(state, random) {
       taken: Array(playerCount).fill(0),
       trick: [], // carte sul tavolo, nell'ordine di gioco: [{ seat, card }]
       played: [], // carte già uscite nelle prese chiuse di questa mano (pubbliche: le hanno viste tutti)
+      tricksPlayed: [], // le prese chiuse di questa mano, chi ha giocato cosa: [[{ seat, card }, …], …] (pubblico)
       leader: nextSeat(dealer, playerCount), // chi apre la presa in corso
    };
 }
@@ -262,6 +263,7 @@ function closeTrick(state, random) {
       leader: winner,
       trick: [],
       played: [...(state.played ?? []), ...state.trick.map((p) => p.card)],
+      tricksPlayed: [...(state.tricksPlayed ?? []), state.trick],
       trickCount: state.trickCount + 1,
       lastTrick: { n: state.trickCount + 1, handIndex: state.handIndex, plays: state.trick, winner },
    };
@@ -347,6 +349,8 @@ export function viewFor(state, seat, options = {}) {
       trick: state.trick,
       // carte già uscite nelle prese chiuse di questa mano: le ha viste tutto il tavolo (serve ai bot per "ricordare")
       played: state.played ?? [],
+      // le stesse prese, con chi ha giocato cosa: dice anche chi ha "tagliato" un seme, cioè non ce l'ha più
+      tricks: state.tricksPlayed ?? [],
       trickNo: state.phase === 'finished' ? null : state.taken.reduce((a, b) => a + b, 0) + 1, // presa in corso (1-based)
       winning: state.trick.length ? trickWinner(state.trick, state.trump.suit) : null, // chi sta vincendo ora
       lastTrick: state.lastTrick,

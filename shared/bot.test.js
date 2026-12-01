@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { startGame, applyAction, viewFor, currentTurn, autoAction } from './game.js';
 import { botAction, botDelayMs, expectedTricks, BOT_STYLE } from './bot.js';
+import { MC, chooseBidMC, choosePlayMC, _test } from './bot-mc.js';
 
 // Casualità ripetibile: le stesse partite a ogni esecuzione
 function seeded(seed) {
@@ -15,13 +16,13 @@ function seeded(seed) {
 }
 
 /** Gioca una partita intera. `isBot(seat)` dice chi gioca con il bot; gli altri usano la mossa automatica del timer. */
-function playGame(playerCount, seed, isBot = () => true) {
+function playGame(playerCount, seed, isBot = () => true, level = 'easy') {
    const random = seeded(seed);
    let state = startGame(playerCount, { firstDealer: seed % playerCount, random });
    let moves = 0;
    while (state.phase !== 'finished') {
       const seat = currentTurn(state);
-      const action = isBot(seat) ? botAction(viewFor(state, seat), random) : autoAction(state, seat);
+      const action = isBot(seat) ? botAction(viewFor(state, seat), random, { level }) : autoAction(state, seat);
       const result = applyAction(state, seat, action, { random });
       if (result.error) throw new Error(`Mossa non valida (${state.phase}, posto ${seat}): ${result.error}`);
       state = result.state;
@@ -51,9 +52,11 @@ describe('bot', () => {
       const swapped = [...state.hands];
       swapped[others[0]] = state.hands[others[1]];
       swapped[others[1]] = state.hands[others[0]];
-      const a = botAction(viewFor(state, seat), seeded(3));
-      const b = botAction(viewFor({ ...state, hands: swapped }, seat), seeded(3));
-      expect(a).toEqual(b);
+      for (const level of ['easy', 'strong']) {
+         const a = botAction(viewFor(state, seat), seeded(3), { level });
+         const b = botAction(viewFor({ ...state, hands: swapped }, seat), seeded(3), { level });
+         expect(a).toEqual(b);
+      }
       // e la vista che riceve non contiene le mani degli altri
       expect(viewFor(state, seat).hands).toBeUndefined();
    });
@@ -115,7 +118,7 @@ describe('bot', () => {
    });
 });
 
-describe('bot: memoria delle carte uscite', () => {
+describe('bot easy: memoria delle carte uscite', () => {
    const card = (code) => ({ value: code.slice(0, -1), suit: code.slice(-1) });
    const cards = (list) => list.split(' ').map(card);
 
@@ -149,7 +152,7 @@ describe('bot: memoria delle carte uscite', () => {
          Object.assign(BOT_STYLE, saved);
       }
    }
-   const play = (v) => botAction(v, () => 0.5).card;
+   const play = (v) => botAction(v, () => 0.5, { level: 'easy' }).card;
 
    it('se sono usciti asso, K e Q di briscola, sa che il suo J è la briscola più alta e lo gioca', () => {
       const v = view({ hand: 'JS 8C 9D', played: 'AS KS QS 10H 8H 9H' });
@@ -197,5 +200,171 @@ describe('carte uscite nella vista', () => {
       }
       expect(sawFull).toBe(true);
       expect(viewFor(state, 1).played).toEqual([]); // mano nuova
+   });
+});
+
+describe('bot forte (simulazioni)', () => {
+   // simulazioni leggere: i test devono restare veloci
+   const light = { worldsBid: 40, worldsPlay: 30, oversample: 2, bidSigma: 1, oppBidNoise: 0.55, oracle: 2 };
+   const saved = { ...MC };
+   const useLight = () => Object.assign(MC, light);
+   const restore = () => Object.assign(MC, saved);
+
+   it('gioca partite intere senza mosse non valide, da 4 a 7 giocatori', () => {
+      useLight();
+      try {
+         for (let n = 4; n <= 7; n++) {
+            const end = playGame(n, 100 + n, () => true, 'strong');
+            expect(end.phase).toBe('finished');
+            expect(end.history).toHaveLength(14);
+         }
+      } finally {
+         restore();
+      }
+   });
+
+   it('indovina molto più spesso del bot "easy": almeno 2 dichiarazioni su 3', () => {
+      useLight();
+      try {
+         let exact = 0;
+         let total = 0;
+         for (let g = 0; g < 12; g++) {
+            const n = 4 + (g % 4);
+            // il posto 0 è forte, gli altri sono bot easy
+            const random = seeded(g * 31 + 5);
+            let state = startGame(n, { firstDealer: g % n, random });
+            while (state.phase !== 'finished') {
+               const seat = currentTurn(state);
+               const action = botAction(viewFor(state, seat), random, { level: seat === 0 ? 'strong' : 'easy' });
+               state = applyAction(state, seat, action, { random }).state;
+            }
+            for (const h of state.history) {
+               total++;
+               if (h.bids[0] === h.taken[0]) exact++;
+            }
+         }
+         expect(exact / total).toBeGreaterThan(0.66);
+      } finally {
+         restore();
+      }
+   });
+
+   it('la dichiarazione è sempre ammessa: da dealer non dice mai il numero vietato', () => {
+      useLight();
+      try {
+         const random = seeded(21);
+         for (let seed = 1; seed <= 30; seed++) {
+            const n = 4 + (seed % 4);
+            const r = seeded(seed * 7);
+            let state = startGame(n, { firstDealer: seed % n, random: r });
+            state = applyAction(state, state.dealer, { type: 'deal' }).state;
+            while (state.phase === 'bidding') {
+               const seat = currentTurn(state);
+               const view = viewFor(state, seat);
+               const value = chooseBidMC(view, random);
+               expect(value).not.toBe(view.forbiddenBid);
+               expect(value).toBeGreaterThanOrEqual(0);
+               expect(value).toBeLessThanOrEqual(view.cards);
+               state = applyAction(state, seat, { type: 'bid', value }).state;
+            }
+         }
+      } finally {
+         restore();
+      }
+   });
+
+   it('gioca sempre una carta ammessa', () => {
+      useLight();
+      try {
+         const r = seeded(33);
+         let state = startGame(5, { firstDealer: 1, random: r });
+         while (state.phase !== 'finished' && state.handIndex < 4) {
+            const seat = currentTurn(state);
+            const view = viewFor(state, seat);
+            if (view.phase === 'playing') {
+               const card = choosePlayMC(view, r);
+               expect(view.playable.some((c) => c.suit === card.suit && c.value === card.value)).toBe(true);
+            }
+            state = applyAction(state, seat, botAction(view, r, { level: 'easy' }), { random: r }).state;
+         }
+      } finally {
+         restore();
+      }
+   });
+
+   it('se non vuole più prese butta la carta che non prende, invece di vincere per sbaglio', () => {
+      useLight();
+      try {
+         const card = (code) => ({ value: code.slice(0, -1), suit: code.slice(-1) });
+         const view = {
+            phase: 'playing',
+            playerCount: 4,
+            handIndex: 3,
+            cards: 4,
+            seat: 0,
+            dealer: 3,
+            hand: [card('AH'), card('2C')],
+            playable: [card('AH'), card('2C')], // (semplificato: tutte ammesse)
+            trump: card('7S'),
+            trick: [{ seat: 3, card: card('KH') }],
+            played: [],
+            tricks: [],
+            bids: [0, 1, 1, 1],
+            taken: [0, 0, 0, 0],
+            handSizes: [2, 2, 2, 3],
+         };
+         expect(choosePlayMC(view, seeded(2))).toEqual(card('2C'));
+      } finally {
+         restore();
+      }
+   });
+
+   it('le mani ipotizzate rispettano le carte viste, le dimensioni e i semi che qualcuno non ha più', () => {
+      const card = (code) => ({ value: code.slice(0, -1), suit: code.slice(-1) });
+      // al tavolo da 4 (mazzo da 32: 7..A): nella prima presa il posto 2 non ha risposto a cuori → niente cuori
+      const view = {
+         phase: 'playing',
+         playerCount: 4,
+         handIndex: 5,
+         cards: 2,
+         seat: 0,
+         dealer: 3,
+         hand: [card('AS'), card('9D')],
+         playable: [card('AS'), card('9D')],
+         trump: card('7C'),
+         trick: [],
+         played: [
+            card('KH'),
+            card('8H'),
+            card('9S'),
+            card('QD'),
+            card('10H'),
+            card('JD'),
+            card('AH'),
+            card('7D'),
+         ].slice(0, 4),
+         tricks: [
+            [
+               { seat: 0, card: card('KH') },
+               { seat: 1, card: card('8H') },
+               { seat: 2, card: card('9S') }, // non ha cuori
+               { seat: 3, card: card('QD') }, // nemmeno lui
+            ],
+         ],
+         bids: [1, 0, 1, 0],
+         taken: [1, 0, 0, 0],
+         handSizes: [2, 1, 1, 1],
+      };
+      const obs = _test.observe(view);
+      const known = new Set([...view.hand, view.trump, ...view.played].map((c) => c.value + c.suit));
+      for (let i = 0; i < 200; i++) {
+         const hands = _test.sampleHands(obs, seeded(i + 1));
+         expect(hands.map((h) => h.length)).toEqual([2, 1, 1, 1]);
+         const all = hands.flat();
+         expect(new Set(all).size).toBe(all.length); // nessuna carta due volte
+         for (const seat of [2, 3]) {
+            for (const c of hands[seat]) expect(Math.floor(c / 13)).not.toBe(1); // 1 = cuori (S, H, D, C)
+         }
+      }
    });
 });

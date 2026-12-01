@@ -2,7 +2,7 @@
 import { computed, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
 
 // L'host sceglie chi espellere (un giocatore o uno spettatore) e a quale spettatore far vedere le carte di tutti. A partita iniziata il posto di un giocatore non si
-// libera: al suo posto gioca un bot. Uno spettatore espulso non può più rientrare a guardare.
+// libera: al suo posto gioca un bot. L'espulso esce soltanto: dal link può rientrare.
 const props = defineProps({
    players: { type: Array, required: true }, // [{ seat, name, online }]
    spectators: { type: Array, default: () => [] }, // [{ id, name, cards }]
@@ -101,7 +101,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
             <template v-else>
                <h2 id="kick-title">Espellere {{ chosen.name }}?</h2>
                <p v-if="chosen.kind === 'player'" class="muted">
-                  {{ chosen.name }} esce dalla stanza e non può più rientrare.
+                  {{ chosen.name }} esce dalla stanza. Se riapre il link può rientrare.
                   <template v-if="replaceWithBot">
                      Per non fermare la partita, al suo posto giocherà un bot fino alla fine.
                   </template>
@@ -110,7 +110,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
                   >
                </p>
                <p v-else class="muted">
-                  {{ chosen.name }} smette di guardare e non può più rientrare in questa stanza.
+                  {{ chosen.name }} esce dalla stanza. Se riapre il link può rientrare a guardare.
                </p>
                <div class="actions">
                   <button type="button" class="btn btn-lg danger" @click="emit('kick', payload(chosen))">

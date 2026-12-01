@@ -22,11 +22,14 @@
          { "name": "Profile", "class_name": "Profile" },
          // il cancello: solo chi ha il PIN del creatore (segreto CREATE_PIN) può far nascere una stanza
          { "name": "Gate", "class_name": "Gate" },
+         // lo storico delle partite finite
+         { "name": "History", "class_name": "History" },
       ],
    },
    "migrations": [
       { "tag": "v1", "new_sqlite_classes": ["Room"] },
       { "tag": "v2", "new_sqlite_classes": ["Profile"] },
       { "tag": "v3", "new_sqlite_classes": ["Gate"] },
+      { "tag": "v4", "new_sqlite_classes": ["History"] },
    ],
 }

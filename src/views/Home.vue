@@ -126,7 +126,13 @@ function join() {
             Tutorial
          </router-link>
          <span class="signature">© 2026 · John H. Quimson</span>
-         <span aria-hidden="true"></span>
+         <router-link to="/storico" class="tutorial-link history-link">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+               <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+               <path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            Storico
+         </router-link>
       </footer>
    </main>
 </template>
@@ -218,6 +224,18 @@ h1 {
    font-size: 0.95rem;
    font-weight: 600;
    text-decoration: none;
+}
+
+@media (max-width: 420px) {
+   .home-foot .signature {
+      font-size: 0.7rem;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+   }
+}
+
+.history-link {
+   justify-self: end;
 }
 
 .tutorial-link:hover {

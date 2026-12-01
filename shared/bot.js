@@ -1,6 +1,8 @@
 // Il giocatore "bot": decide la mossa come una persona al tavolo. Funzione pura, usata dal server.
 //
-//   botAction(view, random) → { type, ... } come le azioni dei giocatori (vedi ACTIONS in game.js)
+//   botAction(view, random, { level }) → { type, ... } come le azioni dei giocatori (vedi ACTIONS in game.js)
+//     level 'strong' (di base): simula la mano molte volte e sceglie la mossa che indovina più spesso (vedi bot-mc.js)
+//     level 'easy': il vecchio bot "da persona", a regole e con errori apposta (BOT_STYLE)
 //   botDelayMs(view, random) → quanto "pensa" prima di muovere
 //
 // Non bara, per costruzione: riceve solo `viewFor(state, posto)`, cioè le sue carte e ciò che è sul tavolo.
@@ -12,6 +14,7 @@
 import { VALUES, getCardsToRemove } from './cards.js';
 import { trickWinner } from './rules.js';
 import { ACTIONS } from './game.js';
+import { TRUMP_VALUE, SIDE_VALUE, chooseBidMC, choosePlayMC } from './bot-mc.js';
 
 /** Quanto sbaglia (un solo livello, per ora). */
 export const BOT_STYLE = {
@@ -30,10 +33,6 @@ function gauss(random) {
 }
 
 // ---------- dichiarazione ----------
-
-// Quanto vale una carta in prese, a occhio. Briscola: dall'asso (quasi sicura) in giù.
-const TRUMP_VALUE = { A: 0.95, K: 0.8, Q: 0.65, J: 0.52, 10: 0.42, 9: 0.35, 8: 0.3 };
-const SIDE_VALUE = { A: 0.7, K: 0.3, Q: 0.1 };
 
 /** Prese che una persona si aspetta di fare con questa mano (stima, senza sapere le carte degli altri). */
 export function expectedTricks(hand, trumpSuit, playerCount) {
@@ -185,11 +184,16 @@ function choosePlay(view, random) {
 // ---------- azione ----------
 
 /** La mossa del bot, partendo solo da ciò che vede dal suo posto. */
-export function botAction(view, random = Math.random) {
+export function botAction(view, random = Math.random, { level = 'strong' } = {}) {
    if (view.phase === 'dealing') return { type: ACTIONS.DEAL };
    if (view.phase === 'collecting') return { type: ACTIONS.COLLECT };
-   if (view.phase === 'bidding') return { type: ACTIONS.BID, value: chooseBid(view, random) };
-   if (view.phase === 'playing') return { type: ACTIONS.PLAY, card: choosePlay(view, random) };
+   const strong = level === 'strong';
+   if (view.phase === 'bidding') {
+      return { type: ACTIONS.BID, value: strong ? chooseBidMC(view, random) : chooseBid(view, random) };
+   }
+   if (view.phase === 'playing') {
+      return { type: ACTIONS.PLAY, card: strong ? choosePlayMC(view, random) : choosePlay(view, random) };
+   }
    return null;
 }
 
