@@ -29,21 +29,23 @@ const COLLECT_READY_MS = 1200; // quando in app compare "Raccogli carte" (vedi C
 const COLLECT_AUTO_MS = 5000; // dopo tanto che chi ha vinto non raccoglie, le carte si raccolgono da sole
 const COLLECT_GRACE_MS = 2000; // a presa completa: gli altri leggono chi ha preso, poi tocca a chi raccoglie
 const DEAL_GRACE_MS = 3000; // mescolata prima di poter dare le carte
-const SUMMARY_GRACE_MS = 9000; // a fine mano il riepilogo dei punti: il dealer non deve avere fretta
-// Nomi dei bot che l'host aggiunge (in sala d'attesa compaiono con l'etichetta "bot")
+const SUMMARY_GRACE_MS = 9000; // a fine mano il riepilogo dei punti: il dealer
 const BOT_NAMES = [
-   'Gino',
-   'Pina',
-   'Tonio',
-   'Rosa',
-   'Beppe',
-   'Lella',
-   'Nando',
-   'Wanda',
-   'Ugo',
-   'Tina',
    'Mimmo',
+   'GiovannaL',
+   'Mariuccia',
+   'Margie',
+   'Polpetta',
+   'Rebex',
+   'Susy',
+   'Carmelita',
+   'Gabriella',
+   'Giuseppe',
+   'Emanuele',
    'Carla',
+   'LilS',
+   'JJLO',
+   'Kosovara',
 ];
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000; // una stanza rimasta vuota per 6 ore viene chiusa e cancellata
 
