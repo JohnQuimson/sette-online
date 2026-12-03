@@ -55,7 +55,7 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    **Dopo il primo collaudo di John** (30/11): tavolo da poker visto dall'alto
    ([PokerTable.vue](src/components/PokerTable.vue): io in basso, gli altri in senso antiorario, briscola e mazzo al centro,
    carta giocata davanti a chi l'ha giocata, alone sulla carta che sta vincendo, ★ su chi ha preso l'ultima presa),
-   mano riordinabile a trascinamento ([Hand.vue](src/components/Hand.vue), ordine solo lato app), presa chiusa che resta
+   mano riordinabile a trascinamento ([Hand.vue](src/components/Hand.vue), ordine solo lato app; nessun riordino automatico, le carte restano nell'ordine in cui sono state date), presa chiusa che resta
    sul tavolo 2,5 s, barra sempre in vista con mano/carte/turno, invito solo per l'host, **timer per mossa e pausa**
    (solo l'host; il server usa un allarme del Durable Object e a scadenza gioca lui: dichiara 0 o gioca la carta
    ammessa più bassa, vedi `autoAction`). Dopo una presa il timer parte con 3 s di margine.

@@ -12,23 +12,11 @@ const props = defineProps({
 const emit = defineEmits(['play']);
 
 const idOf = (c) => c.value + c.suit;
-const SUIT_ORDER = ['S', 'H', 'C', 'D']; // alterna nero e rosso
-const VALUE_ORDER = ['A', 'K', 'Q', 'J', '10', '9', '8', '7', '6', '5', '4', '3', '2'];
-
 const byId = computed(() => Object.fromEntries(props.cards.map((c) => [idOf(c), c])));
 const isPlayable = (c) => props.playable.some((p) => p.suit === c.suit && p.value === c.value);
 
-function sortIds(ids) {
-   const card = (id) => byId.value[id];
-   return [...ids].sort(
-      (a, b) =>
-         SUIT_ORDER.indexOf(card(a).suit) - SUIT_ORDER.indexOf(card(b).suit) ||
-         VALUE_ORDER.indexOf(card(a).value) - VALUE_ORDER.indexOf(card(b).value),
-   );
-}
-
-// Ordine corrente (id delle carte). Quando la mano cambia si tiene l'ordine scelto per le carte rimaste;
-// una mano nuova parte ordinata per seme e valore.
+// Ordine corrente (id delle carte). Niente riordino automatico: una mano nuova resta nell'ordine in cui è stata
+// data, e quando la mano cambia si tiene l'ordine scelto (trascinando) per le carte rimaste.
 const order = ref([]);
 watch(
    () => props.cards,
@@ -36,7 +24,7 @@ watch(
       const ids = cards.map(idOf);
       const kept = order.value.filter((id) => ids.includes(id));
       const fresh = ids.filter((id) => !kept.includes(id));
-      order.value = kept.length ? [...kept, ...sortIds(fresh)] : sortIds(ids);
+      order.value = [...kept, ...fresh];
    },
    { immediate: true },
 );
