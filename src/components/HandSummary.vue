@@ -110,10 +110,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
                </table>
             </div>
 
-            <p class="legend muted">
-               Centrata: 10 + prese dichiarate. Sbagliata: 1 punto per ogni presa fatta. ▲▼ = posti guadagnati o persi.
-            </p>
-
             <footer>
                <p v-if="next" class="muted next">{{ next }}</p>
                <button ref="doneBtn" type="button" class="btn btn-primary btn-lg" @click="emit('close')">
@@ -263,11 +259,6 @@ tbody tr {
    animation-delay: calc(var(--i) * 45ms);
 }
 
-.legend {
-   margin: 0;
-   font-size: 0.78rem;
-}
-
 footer {
    display: flex;
    flex-wrap: wrap;
@@ -313,10 +304,6 @@ footer .btn {
    th,
    td {
       padding: 4px 8px;
-   }
-
-   .legend {
-      display: none;
    }
 }
 

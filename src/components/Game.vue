@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import { SUIT_SYMBOLS, HANDS, VALUES, getCardsToRemove } from '@shared/cards.js';
-import { bidOrder } from '@shared/rules.js';
+import { bidOrder, ranking } from '@shared/rules.js';
 import { sound } from '@/lib/sound.js';
 import PokerTable from './PokerTable.vue';
 import Hand from './Hand.vue';
@@ -98,7 +98,8 @@ watch(
       sweepTimer = setTimeout(() => {
          shown.value = null;
          sweeping.value = false;
-         if (closedHand) summaryOpen.value = true;
+         // dopo l'ultima mano niente riepilogo: si va subito ai risultati finali
+         if (closedHand && !finished.value) summaryOpen.value = true;
       }, COLLECT_MS);
    },
 );
@@ -435,6 +436,31 @@ watch(
    { immediate: true },
 );
 
+// ---------- classifica: i giocatori in ordine di punti ----------
+
+const rankOpen = ref(false);
+const rankCloseBtn = ref(null);
+let rankOpener = null;
+
+async function openRank(event) {
+   rankOpener = event?.currentTarget ?? null;
+   rankOpen.value = true;
+   await nextTick();
+   rankCloseBtn.value?.focus();
+}
+
+function closeRank() {
+   rankOpen.value = false;
+   rankOpener?.focus?.();
+}
+
+// [{ seat, points, place, gap }] dal primo; gap = punti di distanza dal primo
+const rankRows = computed(() => {
+   const rows = ranking(props.view.totals);
+   const first = rows[0]?.points ?? 0;
+   return rows.map((r) => ({ ...r, gap: first - r.points }));
+});
+
 // ---------- tabellone a tutto schermo ----------
 
 const boardOpen = ref(false);
@@ -459,6 +485,7 @@ function onKey(event) {
    else if (infoOpen.value) infoOpen.value = false;
    else if (confirmCancel.value) confirmCancel.value = false;
    else if (boardOpen.value) closeBoard();
+   else if (rankOpen.value) closeRank();
 }
 window.addEventListener('keydown', onKey);
 
@@ -551,6 +578,23 @@ onBeforeUnmount(() => {
                      stroke="currentColor"
                      stroke-width="2"
                      stroke-linecap="round"
+                  />
+               </svg>
+            </button>
+            <button
+               type="button"
+               class="top-btn board-top"
+               aria-haspopup="dialog"
+               aria-label="Classifica"
+               @click="openRank"
+            >
+               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                     d="M4 20h16M6 20v-6h4v6M10 20V9h4v11M14 20v-8h4v8"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2"
+                     stroke-linejoin="round"
                   />
                </svg>
             </button>
@@ -752,7 +796,7 @@ onBeforeUnmount(() => {
 
             <!-- Fine partita, dopo aver chiuso i risultati a tutto schermo -->
             <section
-               v-else-if="finished && !finalOpen && !summaryOpen"
+               v-else-if="finished && !finalOpen && !summaryOpen && !shown"
                class="overlay final"
                aria-labelledby="final-title"
             >
@@ -773,7 +817,7 @@ onBeforeUnmount(() => {
             @close="summaryOpen = false"
          />
          <FinalResults
-            v-if="finished && finalOpen && !summaryOpen"
+            v-if="finished && finalOpen && !summaryOpen && !shown"
             :view="view"
             :players="players"
             :is-host="isHost"
@@ -846,6 +890,18 @@ onBeforeUnmount(() => {
                />
             </svg>
             <span>Tabellone</span>
+         </button>
+         <button type="button" class="board-btn" aria-haspopup="dialog" @click="openRank">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+               <path
+                  d="M4 20h16M6 20v-6h4v6M10 20V9h4v11M14 20v-8h4v8"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linejoin="round"
+               />
+            </svg>
+            <span>Classifica</span>
          </button>
 
          <!-- Per tutta la partita: quante prese sono state dichiarate in questa mano; a chi chiude il giro, cosa non può dire -->
@@ -1011,6 +1067,40 @@ onBeforeUnmount(() => {
                   </button>
                </div>
             </div>
+         </div>
+      </Teleport>
+
+      <!-- Classifica: i giocatori in ordine di punti -->
+      <Teleport to="body">
+         <div v-if="rankOpen" class="board" role="dialog" aria-modal="true" aria-labelledby="rank-title">
+            <header class="board-head">
+               <h2 id="rank-title">Classifica</h2>
+               <span class="muted">{{
+                  view.history.length
+                     ? `Dopo ${view.history.length} ${view.history.length === 1 ? 'mano' : 'mani'}`
+                     : 'Nessuna mano ancora giocata'
+               }}</span>
+               <button
+                  ref="rankCloseBtn"
+                  type="button"
+                  class="close"
+                  aria-label="Chiudi la classifica"
+                  @click="closeRank"
+               >
+                  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+                     <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                  </svg>
+               </button>
+            </header>
+
+            <ol class="rank-list">
+               <li v-for="r in rankRows" :key="r.seat" :class="{ me: r.seat === view.seat, first: r.place === 1 }">
+                  <span class="rplace">{{ r.place }}°</span>
+                  <span class="rname">{{ nameOf(r.seat) }}</span>
+                  <span v-if="r.gap" class="rgap muted">−{{ r.gap }}</span>
+                  <span class="rpts">{{ r.points }}</span>
+               </li>
+            </ol>
          </div>
       </Teleport>
 
@@ -1961,6 +2051,68 @@ onBeforeUnmount(() => {
       opacity: 0;
       transform: scale(1.04);
    }
+}
+
+/* ---------- Classifica ---------- */
+
+.rank-list {
+   list-style: none;
+   margin: 0 auto;
+   padding: 0;
+   width: 100%;
+   max-width: 560px;
+   display: flex;
+   flex-direction: column;
+   gap: 8px;
+   overflow: auto;
+}
+
+.rank-list li {
+   display: flex;
+   align-items: center;
+   gap: 14px;
+   min-height: 56px;
+   padding: 8px 18px;
+   border-radius: 16px;
+   background: var(--c-panel);
+   border: 1px solid var(--c-line);
+}
+
+.rank-list li.me {
+   border-color: var(--c-accent);
+}
+
+.rplace {
+   width: 2.4em;
+   font-weight: 700;
+   color: var(--c-muted);
+}
+
+.rank-list li.first .rplace {
+   color: var(--c-accent);
+}
+
+.rname {
+   flex: 1;
+   min-width: 0;
+   font-weight: 700;
+   font-size: 1.1rem;
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+}
+
+.rgap {
+   font-size: 0.9rem;
+   font-variant-numeric: tabular-nums;
+}
+
+.rpts {
+   min-width: 2.5em;
+   text-align: right;
+   font-size: 1.5rem;
+   font-weight: 700;
+   font-variant-numeric: tabular-nums;
 }
 
 /* ---------- Tabellone a tutto schermo ---------- */

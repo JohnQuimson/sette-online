@@ -204,6 +204,11 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    (`C.RENAME`): giocatori e spettatori lo cambiano **solo in sala d'attesa** ("Cambia nome" sotto i posti); a partita iniziata,
    anche al tavolo, il server rifiuta. Il nome nuovo si salva sul dispositivo e `connectRoom` rilegge il nome a ogni
    riconnessione, così non torna indietro.
+   **Classifica e fine partita** (08/12): sotto "Tabellone" c'è il pulsante **Classifica** (su telefono l'icona accanto a quella
+   del tabellone): si apre a tutto schermo con i giocatori in ordine di punti (`ranking` sui totali, pari merito condivisi,
+   distacco dal primo). Dopo la 14ª mano **niente riepilogo**: finita la raccolta si va dritti a `FinalResults`. Nei risultati
+   non ci sono più i riconoscimenti (Cecchino, Mano migliore, Serie d'oro, Per un soffio; `awards` resta in `stats.js`), e il
+   riepilogo di mano non ha più la legenda sul punteggio.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

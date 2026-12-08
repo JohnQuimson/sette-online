@@ -1,8 +1,8 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
-import { seatStats, cumulative, awards } from '@shared/stats.js';
+import { seatStats, cumulative } from '@shared/stats.js';
 
-// Risultato di fine partita: podio, classifica con le statistiche, riconoscimenti e l'andamento dei punti mano
+// Risultato di fine partita: podio, classifica con le statistiche e l'andamento dei punti mano
 // per mano. Tutto si calcola dallo storico che il server ha già mandato (view.history).
 const props = defineProps({
    view: { type: Object, required: true }, // vedi viewFor() in shared/game.js
@@ -22,7 +22,6 @@ const winners = computed(() => rows.value.filter((r) => r.place === 1));
 const iWon = computed(() => winners.value.some((w) => w.seat === me.value));
 const stats = computed(() => seatStats(props.view.history, n.value));
 const statOf = (seat) => stats.value[seat];
-const prizes = computed(() => awards(stats.value));
 
 const title = computed(() => {
    if (winners.value.length > 1) return iWon.value ? 'Vittoria condivisa: c’è anche la tua!' : 'Vittoria condivisa';
@@ -146,15 +145,6 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
                   >
                </li>
             </ol>
-
-            <!-- Riconoscimenti -->
-            <ul v-if="prizes.length" class="prizes" aria-label="Riconoscimenti">
-               <li v-for="a in prizes" :key="a.id">
-                  <span class="ptitle">{{ a.title }}</span>
-                  <span class="pwho">{{ a.seats.map(nameOf).join(', ') }}</span>
-                  <span class="pdetail muted">{{ a.detail }}</span>
-               </li>
-            </ul>
 
             <!-- Classifica con le statistiche -->
             <section class="block-section" aria-labelledby="rank-title">
@@ -423,44 +413,6 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
 
 .p1 .pplace {
    color: var(--c-accent);
-}
-
-/* ---------- Riconoscimenti ---------- */
-
-.prizes {
-   list-style: none;
-   margin: 0;
-   padding: 0;
-   display: grid;
-   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-   gap: 8px;
-}
-
-.prizes li {
-   display: flex;
-   flex-direction: column;
-   gap: 2px;
-   padding: 12px 14px;
-   border-radius: 14px;
-   background: var(--c-surface);
-   border: 1px solid var(--c-line);
-}
-
-.ptitle {
-   font-size: 0.75rem;
-   font-weight: 700;
-   text-transform: uppercase;
-   letter-spacing: 0.05em;
-   color: var(--c-accent-soft);
-}
-
-.pwho {
-   font-weight: 700;
-   font-size: 1.05rem;
-}
-
-.pdetail {
-   font-size: 0.85rem;
 }
 
 /* ---------- Sezioni ---------- */
