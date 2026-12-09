@@ -267,6 +267,10 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
 - Online su **https://sette-online.sette-online.workers.dev** (Cloudflare Workers, account di John,
   piano gratuito). `npm run deploy` pubblica la versione corrente.
 - Non dare ancora il link agli amici: per ora c'è solo la sala d'attesa.
+- **Manutenzione** (10/12): interruttore unico `MAINTENANCE` in [shared/maintenance.js](shared/maintenance.js). Con `true`
+  l'app mostra solo [Maintenance.vue](src/views/Maintenance.vue) ("Sette in manutenzione") a qualsiasi indirizzo
+  (`App.vue`), il Worker risponde 503 a `/parties/*` e `/api/*` e la stanza chiude chi era già collegato alla prima mossa.
+  Vale anche in locale: per sviluppare mettere `false`. Per riaprire il sito: `false` e `npm run deploy`.
 
 ## Preferenze di John
 

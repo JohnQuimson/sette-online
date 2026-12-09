@@ -3,6 +3,7 @@
 import { routePartykitRequest } from 'partyserver';
 import { cleanName } from '../shared/protocol.js';
 import { isValidPin, profileKey } from '../shared/profile.js';
+import { MAINTENANCE } from '../shared/maintenance.js';
 
 export { Room } from './room.js';
 export { Profile } from './profile.js';
@@ -64,6 +65,10 @@ async function historyApi(request, env) {
 export default {
    async fetch(request, env) {
       const { pathname } = new URL(request.url);
+      // in manutenzione non passa niente: né stanze né API (l'app resta visibile e mostra l'avviso)
+      if (MAINTENANCE && (pathname.startsWith('/parties/') || pathname.startsWith('/api/'))) {
+         return json({ error: 'maintenance' }, 503);
+      }
       if (pathname === '/api/profile/register') return profileApi(request, env, 'register');
       if (pathname === '/api/profile/login') return profileApi(request, env, 'login');
       if (pathname === '/api/rooms') return createRoomApi(request, env);

@@ -2,6 +2,7 @@
 // Sala d'attesa e partita: la logica di gioco sta in shared/game.js, qui si controlla chi può fare cosa
 // e a ciascuno si manda solo la sua vista (mai le carte degli altri, mai i token).
 import { Server } from 'partyserver';
+import { MAINTENANCE } from '../shared/maintenance.js';
 import { MIN_PLAYERS, MAX_PLAYERS } from '../shared/cards.js';
 import {
    S,
@@ -186,6 +187,8 @@ export class Room extends Server {
    }
 
    async onMessage(conn, raw) {
+      // chi era già collegato quando è partita la manutenzione viene chiuso alla prima mossa
+      if (MAINTENANCE) return conn.close(4003, 'maintenance');
       const player = this.state.players.find((p) => p.token === conn.state?.token);
       let msg;
       try {

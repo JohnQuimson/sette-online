@@ -1,6 +1,13 @@
+<script setup>
+import { MAINTENANCE } from '@shared/maintenance.js';
+import Maintenance from '@/views/Maintenance.vue';
+</script>
+
 <template>
    <div class="layout">
-      <router-view />
+      <!-- in manutenzione (shared/maintenance.js) qualsiasi indirizzo mostra solo l'avviso -->
+      <Maintenance v-if="MAINTENANCE" />
+      <router-view v-else />
    </div>
 </template>
 
