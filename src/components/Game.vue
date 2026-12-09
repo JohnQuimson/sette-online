@@ -1096,19 +1096,19 @@ onBeforeUnmount(() => {
       <aside v-if="rankOpen" class="rank-panel" aria-labelledby="rank-title">
          <header class="rank-head">
             <h2 id="rank-title">Classifica</h2>
+            <p class="muted rank-sub">
+               {{
+                  view.history.length
+                     ? `Dopo ${view.history.length} ${view.history.length === 1 ? 'turno' : 'turni'}`
+                     : 'Nessun turno ancora giocato'
+               }}
+            </p>
             <button type="button" class="rank-close" aria-label="Chiudi la classifica" @click="closeRank">
                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
                </svg>
             </button>
          </header>
-         <p class="muted rank-sub">
-            {{
-               view.history.length
-                  ? `Dopo ${view.history.length} ${view.history.length === 1 ? 'mano' : 'mani'}`
-                  : 'Nessuna mano ancora giocata'
-            }}
-         </p>
          <ol class="rank-list">
             <li v-for="r in rankRows" :key="r.seat" :class="{ me: r.seat === view.seat, first: r.place === 1 }">
                <span class="rplace">{{ r.place }}°</span>
@@ -2322,11 +2322,25 @@ onBeforeUnmount(() => {
    }
 }
 
+@keyframes rank-down {
+   from {
+      opacity: 0;
+      transform: translateY(-12px);
+   }
+}
+
 .rank-head {
    display: flex;
+   flex-wrap: wrap;
    align-items: center;
    justify-content: space-between;
-   gap: 8px;
+   gap: 2px 8px;
+}
+
+/* su PC e tablet "dopo N turni" va a capo sotto il titolo */
+.rank-head .rank-sub {
+   order: 3;
+   flex-basis: 100%;
 }
 
 .rank-head h2 {
@@ -2734,19 +2748,69 @@ onBeforeUnmount(() => {
       gap: 6px 10px;
    }
 
+   /* la classifica prende tutta la larghezza dello schermo, in alto: righe su più colonne, niente margini inutili */
    .rank-panel {
-      width: clamp(150px, 20vw, 190px);
-      padding: 6px;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 1500;
+      width: auto;
+      justify-self: stretch; /* Chrome applica justify-self anche ai fixed: senza, si stringe a destra */
+      max-height: 100dvh;
+      margin: 0;
+      padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 8px
+         calc(8px + env(safe-area-inset-left));
+      gap: 4px;
+      border-radius: 0 0 16px 16px;
+      border-width: 0 0 1px;
+      background: var(--c-panel);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+      animation-name: rank-down;
+   }
+
+   /* titolo, "dopo N turni" e chiudi su una riga sola */
+   .rank-head {
+      gap: 12px;
+   }
+
+   .rank-head h2 {
+      font-size: 1rem;
+   }
+
+   .rank-head {
+      flex-wrap: nowrap;
+   }
+
+   .rank-head .rank-sub {
+      order: 0;
+      flex-basis: auto;
+      margin-right: auto;
+   }
+
+   .rank-close {
+      width: 34px;
+      height: 34px;
+   }
+
+   .rank-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
       gap: 4px;
    }
 
    .rank-list li {
-      min-height: 36px;
-      padding: 2px 8px;
+      min-height: 40px;
+      padding: 3px 8px;
+      gap: 6px;
+   }
+
+   .rank-list li.first {
+      background: var(--c-surface);
    }
 
    .rpts {
-      font-size: 1.1rem;
+      font-size: 1.15rem;
    }
 
    /* la barra diventa la testa della colonna destra: info, turno (può andare a capo), tempo e link */

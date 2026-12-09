@@ -207,7 +207,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    **Classifica e fine partita** (08/12, rivisto 09/12): nella colonna destra "Tabellone" e "Classifica" stanno affiancati.
    La **Classifica** non è più a tutto schermo: apre un **pannello sopra il lato destro del tavolo** (stessa area della
    griglia, `grid-area: table`: il tavolo **non si stringe**; in verticale scorre sopra il lato destro) e si continua a giocare; resta aperta o chiusa come la si lascia (localStorage
-   `sette-rank-open`). Su telefono si apre dall'icona in alto. Dopo la 14ª mano **niente riepilogo**: si va dritti a
+   `sette-rank-open`). Su telefono si apre dall'icona in alto; **in orizzontale** è un foglio in alto largo tutto lo schermo,
+   con i giocatori su più colonne (attenzione: Chrome applica `justify-self` anche ai `position: fixed`, serve `stretch`). Dopo la 14ª mano **niente riepilogo**: si va dritti a
    `FinalResults`, senza i riconoscimenti (`awards` resta in `stats.js`) e con il link **"Torna all'inizio"** (anche sul
    tavolo a partita finita). Il riepilogo di mano non ha più la legenda sul punteggio.
    **Sala d'attesa: Pronto, soldi, invito** (09/12): "Invita amici" **copia solo il link** (niente finestra di condivisione).
@@ -247,7 +248,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    rosso. **Mai i caratteri ♠♥♦♣ nell'interfaccia**: nelle frasi si usa [SuitIcon.vue](src/components/SuitIcon.vue)
    (restano solo negli `aria-label`). **Colore del posto**: `seatColor(seat)` e `initialOf(name)` in
    [src/lib/seats.js](src/lib/seats.js) (iniziale nel cerchio su tavolo, sala d'attesa, classifica, riepilogo, podio; il
-   grafico dei risultati tiene la sua palette validata). Tavolo: panno verde con bordo di legno; riquadri con iniziale,
+   grafico dei risultati tiene la sua palette validata). Tavolo: panno verde con bordo di legno; le pile delle prese stanno in uno strato
+   a sé (`.pile-seat`, z-index 1) **sotto** le carte giocate, che non devono mai finirci sotto; riquadri con iniziale,
    nome e numeri (sotto i 640px di tavolo niente iniziale e "BOT" su una riga sua). Mano a ventaglio (`fanStyle` in
    `Hand.vue`). Parole: **"Turno N/14"** (non "Mano"), **"Mano da N"** (non "N prese in palio"), riepilogo "Turno N di 14
    concluso"; la **carta più bassa** è sempre in vista in alto ("Carta più bassa" + mini carta; su telefono "dal"). Sala

@@ -228,7 +228,25 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                <PlayingCard :card="p.card" :glow="leader === p.seat && !collecting" />
             </div>
 
-            <!-- I giocatori intorno al tavolo, ognuno con la pila delle prese fatte -->
+            <!-- Le prese fatte, accanto al riquadro di ognuno: in uno strato sotto le carte giocate, così una carta
+                 appena giocata non finisce mai sotto la pila -->
+            <div v-for="s in seats" :key="'pile' + s.seat" class="seat pile-seat" :style="seatStyle(s)">
+               <div class="pile" :class="pileSide(s)" :ref="(el) => (pileEls[s.seat] = el)">
+                  <template v-if="pileCount(s.seat) > 0">
+                     <span
+                        v-for="i in Math.min(pileCount(s.seat), 4)"
+                        :key="i"
+                        class="pbk"
+                        :style="{ left: (i - 1) * 3 + 'px', top: -(i - 1) * 3 + 'px' }"
+                     >
+                        <PlayingCard />
+                     </span>
+                     <b class="pcount" :title="`${pileCount(s.seat)} prese`">{{ pileCount(s.seat) }}</b>
+                  </template>
+               </div>
+            </div>
+
+            <!-- I giocatori intorno al tavolo -->
             <div
                v-for="s in seats"
                :key="'seat' + s.seat"
@@ -288,20 +306,6 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                   :class="bidSide(s)"
                >
                   {{ view.bids[s.seat] }}
-               </div>
-
-               <div class="pile" :class="pileSide(s)" :ref="(el) => (pileEls[s.seat] = el)">
-                  <template v-if="pileCount(s.seat) > 0">
-                     <span
-                        v-for="i in Math.min(pileCount(s.seat), 4)"
-                        :key="i"
-                        class="pbk"
-                        :style="{ left: (i - 1) * 3 + 'px', top: -(i - 1) * 3 + 'px' }"
-                     >
-                        <PlayingCard />
-                     </span>
-                     <b class="pcount" :title="`${pileCount(s.seat)} prese`">{{ pileCount(s.seat) }}</b>
-                  </template>
                </div>
             </div>
 
@@ -584,6 +588,13 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    transform: translate(-50%, -50%);
    width: var(--chip-w);
    z-index: 3;
+}
+
+/* lo strato delle pile: stesso punto del riquadro, ma sotto le carte giocate (z-index 2) */
+.seat.pile-seat {
+   z-index: 1;
+   height: 0;
+   pointer-events: none;
 }
 
 .chip {
