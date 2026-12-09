@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { seatStats, cumulative, placeChanges, awards } from './stats.js';
+import { seatStats, cumulative, placeChanges, awards, moneyWinners } from './stats.js';
 import { isValidPin, profileKey, lockSeconds } from './profile.js';
 
 // 3 mani, 4 giocatori. Ogni mano: dichiarate, prese fatte, punti (10 + dichiarate se esatto, altrimenti le prese).
@@ -118,5 +118,22 @@ describe('profili', () => {
       expect(lockSeconds(1)).toBe(120);
       expect(lockSeconds(2)).toBe(240);
       expect(lockSeconds(20)).toBe(3600);
+   });
+});
+
+describe('partita a soldi', () => {
+   it('vince solo il primo: a pari merito i primi si dividono il piatto', () => {
+      expect(moneyWinners([80, 120, 95, 60], 1)).toEqual({ first: [1], second: [] });
+      expect(moneyWinners([100, 100, 90, 80], 1)).toEqual({ first: [0, 1], second: [] });
+   });
+
+   it('vince anche il secondo', () => {
+      expect(moneyWinners([80, 120, 95, 60], 2)).toEqual({ first: [1], second: [2] });
+      // secondi a pari merito: si dividono la parte del secondo
+      expect(moneyWinners([90, 120, 90, 60], 2)).toEqual({ first: [1], second: [0, 2] });
+   });
+
+   it('se primo e secondo hanno gli stessi punti si dividono il piatto loro due', () => {
+      expect(moneyWinners([100, 100, 90, 80], 2)).toEqual({ first: [0, 1], second: [] });
    });
 });

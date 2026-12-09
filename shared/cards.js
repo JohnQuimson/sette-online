@@ -32,3 +32,22 @@ export function createDeck(playerCount) {
 
 /** Codice compatto di una carta, es. "10H", "AS". */
 export const cardId = (card) => `${card.value}${card.suit}`;
+
+const BLACK = ['S', 'C'];
+const RED = ['H', 'D'];
+
+/**
+ * La mano ordinata per seme, dalla carta più bassa alla più alta, con i colori alternati: mai due semi neri (o due
+ * rossi) vicini, se si può. Si parte dal colore che ha più semi in mano. Non cambia l'array ricevuto.
+ */
+export function sortHand(cards) {
+   const present = (suits) => suits.filter((suit) => cards.some((c) => c.suit === suit));
+   const blacks = present(BLACK);
+   const reds = present(RED);
+   const [first, second] = blacks.length >= reds.length ? [blacks, reds] : [reds, blacks];
+   const order = [];
+   for (let i = 0; i < first.length; i++) order.push(first[i], ...(second[i] ? [second[i]] : []));
+   return order.flatMap((suit) =>
+      cards.filter((c) => c.suit === suit).sort((a, b) => VALUES.indexOf(a.value) - VALUES.indexOf(b.value)),
+   );
+}

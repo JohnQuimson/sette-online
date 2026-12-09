@@ -10,6 +10,7 @@ import HandSummary from './HandSummary.vue';
 import FinalResults from './FinalResults.vue';
 import KickDialog from './KickDialog.vue';
 import SpectatorHands from './SpectatorHands.vue';
+import { formatMoney } from '@/lib/money.js';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
 // Tre disposizioni (vedi gli stili in fondo):
@@ -25,6 +26,8 @@ const props = defineProps({
    timerAt: { type: Number, required: true }, // quando è arrivato `timer` (Date.now() locale)
    isHost: { type: Boolean, default: false },
    spectators: { type: Array, default: () => [] }, // chi sta guardando: [{ id, name, cards }]
+   stake: { type: Number, default: 0 }, // partita a soldi: quota a testa in euro (0 = non a soldi)
+   paidPlaces: { type: Number, default: 1 }, // partita a soldi: 1 = vince solo il primo, 2 = anche il secondo
 });
 const emit = defineEmits([
    'deal',
@@ -436,23 +439,24 @@ watch(
    { immediate: true },
 );
 
-// ---------- classifica: i giocatori in ordine di punti ----------
+// ---------- classifica: pannello a destra, il tavolo resta in vista e si continua a giocare ----------
 
+const RANK_KEY = 'sette-rank-open';
 const rankOpen = ref(false);
-const rankCloseBtn = ref(null);
-let rankOpener = null;
-
-async function openRank(event) {
-   rankOpener = event?.currentTarget ?? null;
-   rankOpen.value = true;
-   await nextTick();
-   rankCloseBtn.value?.focus();
+try {
+   rankOpen.value = localStorage.getItem(RANK_KEY) === 'on'; // resta aperta (o chiusa) come l'hai lasciata
+} catch {
+   // archiviazione non disponibile: si parte chiusa
 }
-
-function closeRank() {
-   rankOpen.value = false;
-   rankOpener?.focus?.();
+function toggleRank(open = !rankOpen.value) {
+   rankOpen.value = open;
+   try {
+      localStorage.setItem(RANK_KEY, open ? 'on' : 'off');
+   } catch {
+      // vale solo per questa sessione
+   }
 }
+const closeRank = () => toggleRank(false);
 
 // [{ seat, points, place, gap }] dal primo; gap = punti di distanza dal primo
 const rankRows = computed(() => {
@@ -514,7 +518,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-   <div class="game">
+   <div class="game" :class="{ 'rank-on': rankOpen }">
       <!-- Sempre visibile: stanza, mano, di chi è il turno, tempo -->
       <header class="bar">
          <div class="info">
@@ -528,6 +532,9 @@ onBeforeUnmount(() => {
                      >{{ view.cards }} {{ view.cards === 1 ? 'presa' : 'prese' }}</span
                   >
                </template>
+               <span v-if="stake" class="money-tag" :title="`Partita a soldi: ${formatMoney(stake)} a testa`"
+                  >· in palio {{ formatMoney(stake * view.playerCount) }}</span
+               >
                <span
                   v-if="!spectating && spectators.length"
                   class="muted"
@@ -584,9 +591,10 @@ onBeforeUnmount(() => {
             <button
                type="button"
                class="top-btn board-top"
-               aria-haspopup="dialog"
+               :class="{ on: rankOpen }"
                aria-label="Classifica"
-               @click="openRank"
+               :aria-pressed="rankOpen"
+               @click="toggleRank()"
             >
                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                   <path
@@ -806,6 +814,7 @@ onBeforeUnmount(() => {
                   Nuova partita
                </button>
                <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} avvii una nuova partita.</p>
+               <router-link to="/" class="link">Torna all'inizio</router-link>
             </section>
          </PokerTable>
 
@@ -821,6 +830,8 @@ onBeforeUnmount(() => {
             :view="view"
             :players="players"
             :is-host="isHost"
+            :stake="stake"
+            :paid-places="paidPlaces"
             @close="finalOpen = false"
             @new-game="emit('cancel')"
          />
@@ -857,6 +868,13 @@ onBeforeUnmount(() => {
                   <dd class="lowest-value">{{ lowestCard }}</dd>
                   <dt>Giocatori</dt>
                   <dd>{{ view.playerCount }}</dd>
+                  <template v-if="stake">
+                     <dt>Partita a soldi</dt>
+                     <dd>
+                        {{ formatMoney(stake * view.playerCount) }} in palio ·
+                        {{ paidPlaces === 2 ? 'vincono primo e secondo' : 'vince solo il primo' }}
+                     </dd>
+                  </template>
                   <template v-if="spectators.length">
                      <dt>A guardare</dt>
                      <dd>{{ spectators.map((w) => w.name).join(', ') }}</dd>
@@ -879,30 +897,39 @@ onBeforeUnmount(() => {
 
       <!-- Colonna laterale: tabellone e la tua azione -->
       <aside class="dock" aria-label="Azioni">
-         <button type="button" class="board-btn" aria-haspopup="dialog" @click="openBoard">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-               <path
-                  d="M4 5h16M4 12h16M4 19h16M9.5 5v14M15 5v14"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-               />
-            </svg>
-            <span>Tabellone</span>
-         </button>
-         <button type="button" class="board-btn" aria-haspopup="dialog" @click="openRank">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-               <path
-                  d="M4 20h16M6 20v-6h4v6M10 20V9h4v11M14 20v-8h4v8"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linejoin="round"
-               />
-            </svg>
-            <span>Classifica</span>
-         </button>
+         <!-- Tabellone (a tutto schermo) e classifica (pannello a destra), affiancati -->
+         <div class="dock-tabs">
+            <button type="button" class="board-btn" aria-haspopup="dialog" @click="openBoard">
+               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                     d="M4 5h16M4 12h16M4 19h16M9.5 5v14M15 5v14"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2"
+                     stroke-linecap="round"
+                  />
+               </svg>
+               <span>Tabellone</span>
+            </button>
+            <button
+               type="button"
+               class="board-btn"
+               :class="{ on: rankOpen }"
+               :aria-pressed="rankOpen"
+               @click="toggleRank()"
+            >
+               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                     d="M4 20h16M6 20v-6h4v6M10 20V9h4v11M14 20v-8h4v8"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2"
+                     stroke-linejoin="round"
+                  />
+               </svg>
+               <span>Classifica</span>
+            </button>
+         </div>
 
          <!-- Per tutta la partita: quante prese sono state dichiarate in questa mano; a chi chiude il giro, cosa non può dire -->
          <p v-if="!setupPhase && !finished" class="bid-total" aria-live="polite">
@@ -924,52 +951,55 @@ onBeforeUnmount(() => {
             <!-- Prima della prima mano: l'host sceglie i posti e il dealer -->
             <div v-else-if="setupPhase" class="setup-box" role="group" aria-label="Prima della partita">
                <template v-if="isHost">
-                  <button
-                     type="button"
-                     class="btn btn-lg wide-btn"
-                     :class="{ 'btn-primary': !view.draw }"
-                     :disabled="drawBusy"
-                     @click="emit('draw')"
-                  >
-                     Estrai dealer
-                  </button>
-                  <button
-                     type="button"
-                     class="btn wide-btn"
-                     :disabled="!!view.draw"
-                     :title="view.draw ? 'Dopo l’estrazione i posti non si cambiano' : ''"
-                     @click="emit('shuffle-seats')"
-                  >
-                     Randomizza posti
-                  </button>
+                  <p class="step-label">{{ view.draw ? '2 · Si parte' : '1 · Posti e dealer' }}</p>
                   <button v-if="drawDone" type="button" class="btn btn-primary btn-lg wide-btn" @click="emit('begin')">
                      Inizia la partita
                   </button>
-                  <p v-if="view.draw" class="muted hint">I posti sono bloccati. Se vuoi, estrai di nuovo il dealer.</p>
+                  <button
+                     v-else
+                     type="button"
+                     class="btn btn-primary btn-lg wide-btn"
+                     :disabled="drawBusy"
+                     @click="emit('draw')"
+                  >
+                     {{ drawBusy ? 'Si estrae…' : 'Estrai dealer' }}
+                  </button>
+                  <div class="link-row">
+                     <button v-if="!view.draw" type="button" class="link" @click="emit('shuffle-seats')">
+                        Randomizza posti
+                     </button>
+                     <button v-else-if="drawDone" type="button" class="link" @click="emit('draw')">
+                        Estrai di nuovo
+                     </button>
+                  </div>
+                  <p v-if="drawDone" class="muted hint">Dealer: {{ dealerName }}. I posti ora sono bloccati.</p>
                </template>
-               <p v-else class="muted hint">{{ nameOf(0) }} sceglie i posti e il dealer.</p>
+               <p v-else class="wait-text">{{ nameOf(0) }} sceglie i posti e il dealer.</p>
             </div>
 
             <!-- Presa completa: chi ha vinto la raccoglie -->
-            <button
-               v-else-if="collectingPhase && myTurn && collectReady && !paused"
-               type="button"
-               class="btn btn-primary btn-lg wide-btn"
-               @click="emit('collect')"
-            >
-               Raccogli carte
-            </button>
+            <div v-else-if="collectingPhase && myTurn && collectReady && !paused" class="do-box">
+               <p class="step-label">Hai preso tu</p>
+               <button type="button" class="btn btn-primary btn-lg wide-btn" @click="emit('collect')">
+                  Raccogli carte
+               </button>
+            </div>
 
             <!-- Il dealer dà le carte, dopo aver mescolato -->
-            <button
-               v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen"
-               type="button"
-               class="btn btn-primary btn-lg wide-btn"
-               :disabled="shuffling"
-               @click="emit('deal')"
-            >
-               {{ shuffling ? 'Sto mescolando…' : 'Distribuisci le carte' }}
-            </button>
+            <div v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen" class="do-box">
+               <p class="step-label">Sei il dealer</p>
+               <button
+                  type="button"
+                  class="btn btn-primary btn-lg wide-btn"
+                  :disabled="shuffling"
+                  @click="emit('deal')"
+               >
+                  {{ shuffling ? 'Sto mescolando…' : 'Distribuisci le carte' }}
+               </button>
+            </div>
+
+            <!-- Il dealer è un altro: si aspetta lui -->
+            <p v-else-if="dealingPhase && !paused" class="wait-text">{{ dealerName }} mescola e dà le carte.</p>
 
             <!-- Dichiarazione: un tocco e fatto -->
             <div v-else-if="bidding && canAct" class="bid-box" role="group" aria-labelledby="bid-title">
@@ -1013,6 +1043,11 @@ onBeforeUnmount(() => {
                <p class="muted hint">Puoi cambiare finché {{ nameOf(view.turn) }} non dichiara.</p>
             </div>
 
+            <!-- Si dichiara, ma non è ancora il tuo turno -->
+            <p v-else-if="bidding && (myBid === null || myBid === undefined) && !dealing" class="wait-text">
+               Dichiara {{ nameOf(view.turn) }}, poi tocca agli altri.
+            </p>
+
             <!-- Altrimenti: come stai andando in questa mano -->
             <div v-else-if="!finished && myBid !== null && myBid !== undefined" class="mine-box">
                <span class="mine-label">Le tue prese</span>
@@ -1021,6 +1056,39 @@ onBeforeUnmount(() => {
                >
             </div>
          </div>
+      </aside>
+
+      <!-- Classifica: a destra, il tavolo resta in vista -->
+      <aside v-if="rankOpen" class="rank-panel" aria-labelledby="rank-title">
+         <header class="rank-head">
+            <h2 id="rank-title">Classifica</h2>
+            <button type="button" class="rank-close" aria-label="Chiudi la classifica" @click="closeRank">
+               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+               </svg>
+            </button>
+         </header>
+         <p class="muted rank-sub">
+            {{
+               view.history.length
+                  ? `Dopo ${view.history.length} ${view.history.length === 1 ? 'mano' : 'mani'}`
+                  : 'Nessuna mano ancora giocata'
+            }}
+         </p>
+         <ol class="rank-list">
+            <li v-for="r in rankRows" :key="r.seat" :class="{ me: r.seat === view.seat, first: r.place === 1 }">
+               <span class="rplace">{{ r.place }}°</span>
+               <span class="rwho">
+                  <span class="rname">{{ nameOf(r.seat) }}</span>
+                  <span v-if="r.gap" class="rgap">−{{ r.gap }} dal primo</span>
+               </span>
+               <span class="rpts">{{ r.points }}</span>
+            </li>
+         </ol>
+         <p v-if="stake" class="muted rank-sub">
+            In palio {{ formatMoney(stake * view.playerCount) }}:
+            {{ paidPlaces === 2 ? 'vincono primo e secondo' : 'vince solo il primo' }}.
+         </p>
       </aside>
 
       <!-- La mia mano: un tocco gioca, trascinando si riordina -->
@@ -1067,40 +1135,6 @@ onBeforeUnmount(() => {
                   </button>
                </div>
             </div>
-         </div>
-      </Teleport>
-
-      <!-- Classifica: i giocatori in ordine di punti -->
-      <Teleport to="body">
-         <div v-if="rankOpen" class="board" role="dialog" aria-modal="true" aria-labelledby="rank-title">
-            <header class="board-head">
-               <h2 id="rank-title">Classifica</h2>
-               <span class="muted">{{
-                  view.history.length
-                     ? `Dopo ${view.history.length} ${view.history.length === 1 ? 'mano' : 'mani'}`
-                     : 'Nessuna mano ancora giocata'
-               }}</span>
-               <button
-                  ref="rankCloseBtn"
-                  type="button"
-                  class="close"
-                  aria-label="Chiudi la classifica"
-                  @click="closeRank"
-               >
-                  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-                     <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
-                  </svg>
-               </button>
-            </header>
-
-            <ol class="rank-list">
-               <li v-for="r in rankRows" :key="r.seat" :class="{ me: r.seat === view.seat, first: r.place === 1 }">
-                  <span class="rplace">{{ r.place }}°</span>
-                  <span class="rname">{{ nameOf(r.seat) }}</span>
-                  <span v-if="r.gap" class="rgap muted">−{{ r.gap }}</span>
-                  <span class="rpts">{{ r.points }}</span>
-               </li>
-            </ol>
          </div>
       </Teleport>
 
@@ -1607,7 +1641,7 @@ onBeforeUnmount(() => {
 /* Telefono: niente scritta del turno (lo dicono bordo e riquadro); tabellone, ingranaggio e pausa sono icone in alto */
 @media (max-width: 599px), (max-height: 540px) {
    .turn-line,
-   .dock > .board-btn {
+   .dock-tabs {
       display: none;
    }
 
@@ -1772,6 +1806,74 @@ onBeforeUnmount(() => {
 
 .board-btn:hover {
    background: var(--c-hover);
+}
+
+.dock-tabs {
+   display: grid;
+   grid-template-columns: 1fr 1fr;
+   gap: 8px;
+   flex-shrink: 0;
+}
+
+.dock-tabs .board-btn {
+   flex-direction: column;
+   gap: 2px;
+   min-height: 60px;
+   padding: 6px 4px;
+   font-size: 0.9rem;
+}
+
+.board-btn.on {
+   background: var(--c-accent-bg);
+   border-color: var(--c-accent-line);
+   color: var(--c-accent-soft);
+}
+
+/* sopra al pulsante dell'azione: perché tocca a te */
+.step-label {
+   margin: 0 0 6px;
+   font-size: 0.8rem;
+   font-weight: 700;
+   text-transform: uppercase;
+   letter-spacing: 0.05em;
+   color: var(--c-accent-soft);
+   text-align: center;
+}
+
+.do-box {
+   display: flex;
+   flex-direction: column;
+}
+
+.link-row {
+   display: flex;
+   justify-content: center;
+   min-height: 36px;
+}
+
+.link-row .link {
+   padding: 8px;
+}
+
+/* quando non tocca a te: chi stiamo aspettando */
+.wait-text {
+   margin: 0;
+   padding: 12px;
+   border-radius: 16px;
+   background: var(--c-panel);
+   color: var(--c-muted);
+   text-align: center;
+   font-weight: 600;
+}
+
+.money-tag {
+   color: var(--c-accent-soft);
+   font-weight: 600;
+}
+
+.top-btn.on {
+   background: var(--c-accent-bg);
+   border-color: var(--c-accent-line);
 }
 
 .board-btn:focus-visible {
@@ -2053,29 +2155,90 @@ onBeforeUnmount(() => {
    }
 }
 
-/* ---------- Classifica ---------- */
+/* ---------- Classifica: pannello a destra ---------- */
+
+/* con la classifica aperta la griglia ha una colonna in più, a destra: il tavolo si stringe ma resta in vista */
+.game.rank-on {
+   grid-template-columns: minmax(0, 1fr) clamp(200px, 20vw, 280px) clamp(170px, 16vw, 230px);
+   grid-template-areas:
+      'bar bar bar'
+      'table dock rank'
+      'hand dock rank';
+}
+
+.rank-panel {
+   grid-area: rank;
+   min-height: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 6px;
+   padding: 10px;
+   border-radius: 18px;
+   background: var(--c-panel);
+   border: 1px solid var(--c-line);
+   overflow-y: auto;
+   animation: rank-in 0.18s ease-out;
+}
+
+@keyframes rank-in {
+   from {
+      opacity: 0;
+      transform: translateX(12px);
+   }
+}
+
+.rank-head {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   gap: 8px;
+}
+
+.rank-head h2 {
+   font-size: 1.1rem;
+}
+
+.rank-close {
+   display: grid;
+   place-items: center;
+   width: 36px;
+   height: 36px;
+   flex-shrink: 0;
+   border-radius: 50%;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface-2);
+   color: var(--c-text);
+   cursor: pointer;
+}
+
+.rank-close:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.rank-sub {
+   margin: 0;
+   font-size: 0.8rem;
+}
 
 .rank-list {
    list-style: none;
-   margin: 0 auto;
+   margin: 0;
    padding: 0;
-   width: 100%;
-   max-width: 560px;
    display: flex;
    flex-direction: column;
-   gap: 8px;
-   overflow: auto;
+   gap: 5px;
 }
 
 .rank-list li {
    display: flex;
    align-items: center;
-   gap: 14px;
-   min-height: 56px;
-   padding: 8px 18px;
-   border-radius: 16px;
-   background: var(--c-panel);
-   border: 1px solid var(--c-line);
+   gap: 8px;
+   min-height: 44px;
+   padding: 4px 10px;
+   border-radius: 12px;
+   background: var(--c-surface);
+   border: 1px solid transparent;
 }
 
 .rank-list li.me {
@@ -2083,7 +2246,8 @@ onBeforeUnmount(() => {
 }
 
 .rplace {
-   width: 2.4em;
+   width: 1.8em;
+   flex-shrink: 0;
    font-weight: 700;
    color: var(--c-muted);
 }
@@ -2092,25 +2256,29 @@ onBeforeUnmount(() => {
    color: var(--c-accent);
 }
 
-.rname {
+.rwho {
    flex: 1;
    min-width: 0;
+   display: flex;
+   flex-direction: column;
+   line-height: 1.15;
+}
+
+.rname {
    font-weight: 700;
-   font-size: 1.1rem;
    overflow: hidden;
    text-overflow: ellipsis;
    white-space: nowrap;
 }
 
 .rgap {
-   font-size: 0.9rem;
+   font-size: 0.72rem;
+   color: var(--c-muted);
    font-variant-numeric: tabular-nums;
 }
 
 .rpts {
-   min-width: 2.5em;
-   text-align: right;
-   font-size: 1.5rem;
+   font-size: 1.3rem;
    font-weight: 700;
    font-variant-numeric: tabular-nums;
 }
@@ -2312,6 +2480,31 @@ onBeforeUnmount(() => {
       min-height: 64px;
    }
 
+   /* in verticale non c'è spazio per una colonna: la classifica scorre sopra il lato destro */
+   .game.rank-on {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'bar' 'table' 'dock' 'hand';
+   }
+
+   .rank-panel {
+      position: fixed;
+      top: calc(56px + env(safe-area-inset-top));
+      right: calc(8px + env(safe-area-inset-right));
+      z-index: 1500;
+      width: min(240px, 70vw);
+      max-height: 60dvh;
+      box-shadow: var(--c-shadow);
+   }
+
+   .dock-tabs {
+      flex: 0 0 auto;
+   }
+
+   .dock-tabs .board-btn {
+      min-height: 52px;
+      padding: 4px 10px;
+   }
+
    .bid-total {
       flex: 1 0 100%;
    }
@@ -2377,6 +2570,28 @@ onBeforeUnmount(() => {
          'table dock'
          'hand dock';
       gap: 6px 10px;
+   }
+
+   .game.rank-on {
+      grid-template-columns: minmax(0, 1fr) clamp(186px, 22vw, 210px) clamp(140px, 18vw, 180px);
+      grid-template-areas:
+         'table bar rank'
+         'table dock rank'
+         'hand dock rank';
+   }
+
+   .rank-panel {
+      padding: 6px;
+      gap: 4px;
+   }
+
+   .rank-list li {
+      min-height: 36px;
+      padding: 2px 8px;
+   }
+
+   .rpts {
+      font-size: 1.1rem;
    }
 
    /* la barra diventa la testa della colonna destra: info, turno (può andare a capo), tempo e link */
@@ -2528,6 +2743,7 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
    .your-turn span,
    .board,
+   .rank-panel,
    .clock.low,
    .hurry-aura,
    .turn-aura,

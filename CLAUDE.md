@@ -75,8 +75,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    con il pulsante "Tabellone" (si apre a tutto schermo, tutte le 14 mani, Esc o ✕ per chiudere) e l'azione del
    momento (dichiarazione, distribuisci, raccogli, oppure "Le tue prese"), mano in basso con carte grandi.
    In verticale o sotto i 900px la colonna diventa una striscia sotto il tavolo. A ogni tuo turno (dichiarazione o
-   carta) compare "Tocca a te" in grande con un campanello (`sound.yourTurn`). Niente pulsante "Ordina": la mano si
-   riordina solo trascinando. Tolto il tema chiaro.
+   carta) compare "Tocca a te" in grande con un campanello (`sound.yourTurn`). La mano si riordina trascinando o con il
+   pulsantino "Ordina carte" (vedi 09/12). Tolto il tema chiaro.
    **Telefono** (30/11): si gioca bene in **orizzontale**. Lì la barra in alto sparisce: turno, tempo e link vanno in
    testa alla colonna destra (che va dall'alto in fondo), il tavolo prende tutta l'altezza e si allunga (container
    query in `PokerTable.vue`: più è largo e basso lo spazio, più il tavolo è allungato e le carte giocate si spostano
@@ -204,11 +204,29 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    (`C.RENAME`): giocatori e spettatori lo cambiano **solo in sala d'attesa** ("Cambia nome" sotto i posti); a partita iniziata,
    anche al tavolo, il server rifiuta. Il nome nuovo si salva sul dispositivo e `connectRoom` rilegge il nome a ogni
    riconnessione, così non torna indietro.
-   **Classifica e fine partita** (08/12): sotto "Tabellone" c'è il pulsante **Classifica** (su telefono l'icona accanto a quella
-   del tabellone): si apre a tutto schermo con i giocatori in ordine di punti (`ranking` sui totali, pari merito condivisi,
-   distacco dal primo). Dopo la 14ª mano **niente riepilogo**: finita la raccolta si va dritti a `FinalResults`. Nei risultati
-   non ci sono più i riconoscimenti (Cecchino, Mano migliore, Serie d'oro, Per un soffio; `awards` resta in `stats.js`), e il
-   riepilogo di mano non ha più la legenda sul punteggio.
+   **Classifica e fine partita** (08/12, rivisto 09/12): nella colonna destra "Tabellone" e "Classifica" stanno affiancati.
+   La **Classifica** non è più a tutto schermo: apre un **pannello a destra** (colonna in più nella griglia, `.game.rank-on`;
+   in verticale scorre sopra il lato destro) e si continua a giocare; resta aperta o chiusa come la si lascia (localStorage
+   `sette-rank-open`). Su telefono si apre dall'icona in alto. Dopo la 14ª mano **niente riepilogo**: si va dritti a
+   `FinalResults`, senza i riconoscimenti (`awards` resta in `stats.js`) e con il link **"Torna all'inizio"** (anche sul
+   tavolo a partita finita). Il riepilogo di mano non ha più la legenda sul punteggio.
+   **Sala d'attesa: Pronto, soldi, invito** (09/12): "Invita amici" **copia solo il link** (niente finestra di condivisione).
+   Ognuno tocca **Pronto** (`C.READY { ready }`, `player.ready`; i bot sono sempre pronti): quando sono pronti tutti, host
+   compreso, e sono almeno 4, la partita parte da sola (`goToTable`). L'host può sempre "Avvia la partita": se qualcuno (host
+   escluso) non è pronto compare "Attenzione, non tutti i giocatori hanno messo pronto" con **Gioca lo stesso** / **Annulla**.
+   Il "pronto" si azzera andando al tavolo, annullando e quando cambia la quota. **Partita a soldi**: in "Impostazioni" l'host
+   spunta "Partita a soldi" e scrive la quota a testa (`C.SETTINGS { stake }`, `state.stake` in euro, `cleanStake` in
+   `protocol.js`, max `MAX_STAKE`; solo in sala d'attesa). L'host sceglie anche **"Vince solo il primo" / "Vince anche il
+   secondo"** (`C.SETTINGS { paidPlaces: 1 | 2 }`, `state.paidPlaces`; cambiarla azzera i "pronto"). Chi vince lo dice
+   `moneyWinners` in `stats.js` (testato): a pari merito per il primo posto i primi si dividono il piatto (e non c'è un
+   secondo); secondi a pari merito si dividono la loro parte. **Non si scrive mai quanto guadagna ognuno**: al tavolo "in
+   palio X €" (e nella ⓘ e nella classifica), nei risultati "Ci siamo giocati X €. Vince …". Quota e `paidPlaces` vanno
+   anche nello storico.
+   **Comandi nella colonna** (09/12): un solo pulsante principale alla volta con una riga sopra che dice perché tocca a te
+   ("Sei il dealer", "Hai preso tu", "1 · Posti e dealer"); le azioni secondarie al tavolo sono link ("Randomizza posti",
+   "Estrai di nuovo"). Quando non tocchi tu c'è scritto chi si aspetta ("X mescola e dà le carte", "Dichiara X…").
+   **Ordina carte**: pulsantino sopra la mano ([Hand.vue](src/components/Hand.vue), `sortHand` in `shared/cards.js`,
+   testato): per seme, dalla più bassa alla più alta, alternando semi neri e rossi quando si può. Solo un tocco, mai automatico.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

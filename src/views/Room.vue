@@ -2,7 +2,8 @@
 import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
-import { S, C, ERRORS, cleanName } from '@shared/protocol.js';
+import { S, C, ERRORS, cleanName, cleanStake, MAX_STAKE } from '@shared/protocol.js';
+import { formatMoney } from '@/lib/money.js';
 import Game from '@/components/Game.vue';
 import TimerSelect from '@/components/TimerSelect.vue';
 import JoinForm from '@/components/JoinForm.vue';
@@ -26,6 +27,10 @@ const game = ref(null); // la partita vista dal mio posto, quando è iniziata
 const timer = ref({ seconds: 0, paused: false, remainingMs: null }); // timer per mossa e pausa, dal server
 const timerAt = ref(Date.now()); // quando è arrivato `timer`: i secondi rimasti si calcolano da qui
 const turnSeconds = ref(0); // impostazione scelta dall'host (vale anche in sala d'attesa)
+const stake = ref(0); // partita a soldi: quota a testa in euro (0 = non a soldi)
+const stakeInput = ref(''); // la quota mentre l'host la scrive
+const paidPlaces = ref(1); // 1 = vince solo il primo, 2 = vince anche il secondo
+const confirmStart = ref(false); // l'host avvia ma non tutti sono pronti: si chiede conferma
 const error = ref(null);
 const notice = ref(null); // avviso in sala d'attesa, es. "Anna ha annullato la partita"
 const copied = ref(false);
@@ -47,6 +52,10 @@ const onlineCount = computed(() => players.value.filter((p) => p.online).length)
 const missing = computed(() => Math.max(0, MIN_PLAYERS - players.value.length));
 const emptySeats = computed(() => Math.max(0, MAX_PLAYERS - players.value.length));
 const isHost = computed(() => mySeat.value === 0);
+const me = computed(() => players.value.find((p) => p.seat === mySeat.value) ?? null);
+// chi non ha ancora toccato "Pronto" (l'host non conta: avviando ha già deciso)
+const notReady = computed(() => players.value.filter((p) => !p.ready && !p.host));
+const pot = computed(() => stake.value * players.value.length);
 
 function handleMessage(msg) {
    if (msg.type === S.WELCOME) {
@@ -57,6 +66,11 @@ function handleMessage(msg) {
       players.value = msg.players;
       spectators.value = msg.spectators ?? [];
       turnSeconds.value = msg.turnSeconds ?? 0;
+      paidPlaces.value = msg.paidPlaces ?? 1;
+      if ((msg.stake ?? 0) !== stake.value || stakeInput.value === '') {
+         stake.value = msg.stake ?? 0;
+         stakeInput.value = stake.value ? String(stake.value).replace('.', ',') : '';
+      }
       // si è tornati in sala d'attesa (partita annullata, anche mentre eri scollegato): via il tavolo
       if (msg.phase === 'lobby') game.value = null;
    } else if (msg.type === S.GAME) {
@@ -80,7 +94,33 @@ function send(message) {
    socket?.send(JSON.stringify(message));
 }
 
-const startGame = () => send({ type: C.START });
+// L'host avvia sempre; se qualcuno non ha ancora detto "Pronto" prima si chiede conferma
+function startGame() {
+   if (notReady.value.length && !confirmStart.value) {
+      confirmStart.value = true;
+      return;
+   }
+   confirmStart.value = false;
+   send({ type: C.START });
+}
+const setReady = (ready) => send({ type: C.READY, ready });
+
+// Partita a soldi (solo l'host, in sala d'attesa): acceso con una quota di partenza, spento = quota 0
+const stakeOn = ref(false);
+function toggleStake(on) {
+   stakeOn.value = on;
+   if (!on) send({ type: C.SETTINGS, stake: 0 });
+   else if (cleanStake(stakeInput.value)) saveStake();
+}
+function saveStake() {
+   const value = cleanStake(stakeInput.value);
+   if (!value) {
+      stakeInput.value = stake.value ? String(stake.value).replace('.', ',') : '';
+      return;
+   }
+   if (value !== stake.value) send({ type: C.SETTINGS, stake: value });
+}
+const setPaidPlaces = (value) => send({ type: C.SETTINGS, paidPlaces: value });
 // al tavolo, prima della prima mano (solo l'host)
 const drawDealer = () => send({ type: C.DRAW });
 const shuffleSeats = () => send({ type: C.SHUFFLE_SEATS });
@@ -175,21 +215,14 @@ async function copySpectatorLink() {
 // Se il nome c'è già (stesso dispositivo), si entra subito
 if (cleanName(nameInput.value)) join(nameInput.value);
 
+// Invita amici: copia il link e basta (niente finestra di condivisione)
 async function share() {
-   if (navigator.share) {
-      try {
-         await navigator.share({ title: 'Sette online', text: 'Giochiamo a Sette!', url: shareUrl.value });
-         return;
-      } catch {
-         // condivisione annullata: si prova a copiare
-      }
-   }
    try {
       await navigator.clipboard.writeText(shareUrl.value);
       copied.value = true;
       setTimeout(() => (copied.value = false), 2000);
    } catch {
-      copied.value = false;
+      flash(shareUrl.value); // se non si può copiare, almeno lo si legge
    }
 }
 
@@ -264,6 +297,8 @@ onBeforeUnmount(() => {
             :timer-at="timerAt"
             :is-host="isHost"
             :spectators="spectators"
+            :stake="stake"
+            :paid-places="paidPlaces"
             @deal="deal"
             @draw="drawDealer"
             @shuffle-seats="shuffleSeats"
@@ -294,6 +329,7 @@ onBeforeUnmount(() => {
                   <span v-if="p.seat === mySeat" class="tag">tu</span>
                   <span v-if="p.host" class="tag host">crea la partita</span>
                   <span v-if="p.addedBot" class="tag bot" title="Gioca il computer">bot</span>
+                  <span v-if="p.ready && !p.bot" class="tag ready">✓ pronto</span>
 
                   <!-- Un bot si toglie con un tocco (si può sempre rimettere) -->
                   <button v-if="isHost && p.addedBot" type="button" class="link kick" @click="kickPlayer(p.seat)">
@@ -360,10 +396,59 @@ onBeforeUnmount(() => {
                <button v-else type="button" class="link" @click="startRename">Cambia nome</button>
             </div>
 
-            <div class="timer-setting">
+            <!-- Impostazioni: le decide l'host, gli altri le vedono prima di dire "Pronto" -->
+            <div class="settings">
+               <h3 class="settings-title">Impostazioni</h3>
                <TimerSelect v-if="isHost" :model-value="turnSeconds" @update:model-value="setTurnSeconds" />
                <p v-else class="muted">
                   Tempo per ogni mossa: {{ turnSeconds ? turnSeconds + ' secondi' : 'nessun limite' }}
+               </p>
+
+               <template v-if="isHost">
+                  <label class="check">
+                     <input
+                        type="checkbox"
+                        :checked="stake > 0 || stakeOn"
+                        @change="toggleStake($event.target.checked)"
+                     />
+                     <span>Partita a soldi</span>
+                  </label>
+                  <div v-if="stake > 0 || stakeOn" class="field stake-field">
+                     <label for="stake">Quota a testa (€)</label>
+                     <input
+                        id="stake"
+                        v-model="stakeInput"
+                        class="input"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        placeholder="es. 5"
+                        :aria-describedby="'stake-hint'"
+                        @change="saveStake"
+                        @keydown.enter.prevent="saveStake"
+                     />
+                     <p id="stake-hint" class="muted small-hint">
+                        <template v-if="stake > 0">In tutto ci giochiamo {{ formatMoney(pot) }}.</template>
+                        <template v-else>Fino a {{ MAX_STAKE }} € a testa.</template>
+                     </p>
+                  </div>
+                  <div v-if="stake > 0 || stakeOn" class="seg" role="radiogroup" aria-label="Chi vince i soldi">
+                     <button
+                        v-for="opt in [1, 2]"
+                        :key="opt"
+                        type="button"
+                        role="radio"
+                        class="seg-btn"
+                        :class="{ on: paidPlaces === opt }"
+                        :aria-checked="paidPlaces === opt"
+                        @click="setPaidPlaces(opt)"
+                     >
+                        {{ opt === 1 ? 'Vince solo il primo' : 'Vince anche il secondo' }}
+                     </button>
+                  </div>
+               </template>
+               <p v-else-if="stake > 0" class="money-line">
+                  Partita a soldi: <b>{{ formatMoney(stake) }}</b> a testa, in tutto {{ formatMoney(pot) }}.
+                  {{ paidPlaces === 2 ? 'Vincono primo e secondo.' : 'Vince solo il primo.' }}
                </p>
             </div>
 
@@ -379,20 +464,47 @@ onBeforeUnmount(() => {
                   Servono almeno {{ MIN_PLAYERS }} giocatori: ne mancano {{ missing }}.
                   <template v-if="isHost">Se non arriva nessuno, aggiungi dei bot.</template>
                </template>
-               <template v-else-if="isHost">Ci siete tutti? Avvia la partita: vi sedete al tavolo.</template>
-               <template v-else>Aspettiamo che {{ players[0]?.name }} avvii la partita.</template>
+               <template v-else>Quando sono tutti pronti, la partita parte da sola.</template>
             </p>
 
-            <button
-               v-if="isHost && missing === 0"
-               type="button"
-               class="btn btn-primary btn-lg start"
-               @click="startGame"
-            >
-               Avvia la partita
-            </button>
+            <!-- Pronto: un tocco per dirlo, un tocco per ritirarlo -->
+            <div v-if="!spectator && me" class="start-row">
+               <button
+                  type="button"
+                  class="btn btn-lg ready-btn"
+                  :class="{ 'btn-primary': !me.ready && !isHost, on: me.ready }"
+                  :aria-pressed="me.ready"
+                  @click="setReady(!me.ready)"
+               >
+                  {{ me.ready ? '✓ Sei pronto' : 'Pronto' }}
+               </button>
+               <button v-if="isHost && missing === 0" type="button" class="btn btn-primary btn-lg" @click="startGame">
+                  Avvia la partita
+               </button>
+            </div>
+            <p v-if="me?.ready" class="muted small-hint">Tocca di nuovo se non sei più pronto.</p>
          </section>
       </template>
+
+      <!-- L'host avvia ma qualcuno non ha detto "Pronto" -->
+      <div v-if="confirmStart" class="confirm-backdrop" @click.self="confirmStart = false">
+         <div
+            class="confirm"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="start-title"
+            aria-describedby="start-text"
+         >
+            <h2 id="start-title">Attenzione</h2>
+            <p id="start-text" class="muted">
+               Non tutti i giocatori hanno messo pronto: {{ notReady.map((p) => p.name).join(', ') }}.
+            </p>
+            <div class="confirm-actions">
+               <button type="button" class="btn btn-primary btn-lg" @click="startGame">Gioca lo stesso</button>
+               <button type="button" class="btn btn-lg" @click="confirmStart = false">Annulla</button>
+            </div>
+         </div>
+      </div>
 
       <footer v-if="!game" class="signature" aria-label="Autore">© 2026 · John H. Quimson</footer>
    </main>
@@ -530,12 +642,144 @@ onBeforeUnmount(() => {
    background: var(--c-danger-bg-soft);
 }
 
-.timer-setting {
+.settings {
+   margin-top: 16px;
+   padding-top: 14px;
+   border-top: 1px solid var(--c-line);
+   display: flex;
+   flex-direction: column;
+   gap: 12px;
+}
+
+.settings p {
+   margin: 0;
+}
+
+.settings-title {
+   margin: 0;
+   font-size: 1rem;
+   color: var(--c-muted);
+}
+
+.check {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   min-height: 44px;
+   font-weight: 600;
+   cursor: pointer;
+}
+
+.check input {
+   width: 22px;
+   height: 22px;
+   accent-color: var(--c-accent);
+}
+
+.stake-field .input {
+   max-width: 160px;
+}
+
+.small-hint {
+   margin: 6px 0 0;
+   font-size: 0.85rem;
+}
+
+.seg {
+   display: grid;
+   grid-template-columns: 1fr 1fr;
+   gap: 6px;
+}
+
+.seg-btn {
+   min-height: 48px;
+   padding: 6px 10px;
+   border-radius: 12px;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface);
+   color: var(--c-text);
+   font: inherit;
+   font-size: 0.9rem;
+   font-weight: 600;
+   cursor: pointer;
+}
+
+.seg-btn.on {
+   background: var(--c-accent-bg);
+   border-color: var(--c-accent);
+   color: var(--c-accent-soft);
+}
+
+.seg-btn:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.money-line {
+   padding: 10px 14px;
+   border-radius: 14px;
+   background: var(--c-accent-bg);
+   border: 1px solid var(--c-accent-line);
+   color: var(--c-accent-soft);
+}
+
+.money-line b {
+   color: var(--c-text);
+}
+
+.start-row {
+   display: flex;
+   gap: 10px;
    margin-top: 14px;
 }
 
-.timer-setting p {
+.start-row .btn {
+   flex: 1;
+}
+
+.ready-btn.on {
+   background: var(--c-success-bg);
+   border-color: var(--c-success-line);
+   color: var(--c-success);
+}
+
+.tag.ready {
+   background: var(--c-success-bg);
+   color: var(--c-success);
+}
+
+.confirm-backdrop {
+   position: fixed;
+   inset: 0;
+   z-index: 2100;
+   display: grid;
+   place-items: center;
+   padding: 16px;
+   background: rgba(5, 6, 8, 0.72);
+}
+
+.confirm {
+   width: min(100%, 440px);
+   padding: 24px;
+   border-radius: 22px;
+   background: var(--c-panel);
+   border: 1px solid var(--c-accent-line);
+   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+
+.confirm h2 {
    margin: 0;
+   font-size: 1.35rem;
+}
+
+.confirm p {
+   margin: 10px 0 20px;
+}
+
+.confirm-actions {
+   display: flex;
+   flex-direction: column;
+   gap: 10px;
 }
 
 .page-head {
@@ -672,10 +916,5 @@ onBeforeUnmount(() => {
 .hint {
    margin: 14px 0 0;
    font-size: 0.9rem;
-}
-
-.start {
-   width: 100%;
-   margin-top: 14px;
 }
 </style>

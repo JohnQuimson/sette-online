@@ -9,7 +9,8 @@
 export const S = {
    WELCOME: 'welcome', // { seat, spectator } — il tuo posto al tavolo (seat null se stai solo guardando)
    // players[].bot: gioca il computer; addedBot: è un bot aggiunto dall'host (altrimenti è un giocatore espulso)
-   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot, addedBot }], spectators: [{ id, name, cards }], phase, turnSeconds }
+   // players[].ready: ha toccato "Pronto" in sala d'attesa (i bot sono sempre pronti); stake: quota a testa in euro (0 = non a soldi); paidPlaces: 1 vince solo il primo, 2 anche il secondo
+   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot, addedBot, ready }], spectators: [{ id, name, cards }], phase, turnSeconds, stake, paidPlaces }
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    ERROR: 'error', // { code, message }
@@ -17,7 +18,8 @@ export const S = {
 
 /** Messaggi dall'app al server */
 export const C = {
-   START: 'start', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori: porta tutti al tavolo (fase 'setup')
+   START: 'start', // {} — solo l'host, in sala d'attesa con almeno 4 giocatori: porta tutti al tavolo (fase 'setup'), anche se non tutti sono pronti
+   READY: 'ready', // { ready: boolean } — in sala d'attesa: sono pronto (o non più). Quando sono pronti tutti (almeno 4) la partita parte da sola
    DRAW: 'draw', // {} — solo l'host, al tavolo prima della prima mano: estrae (o ri-estrae) il dealer; da quel momento i posti sono bloccati
    SHUFFLE_SEATS: 'shuffle_seats', // {} — solo l'host, al tavolo e prima dell'estrazione: mescola i posti a sedere (l'host resta al suo)
    BEGIN: 'begin', // {} — solo l'host, dopo l'estrazione: comincia la prima mano (il dealer mescola)
@@ -25,7 +27,8 @@ export const C = {
    BID: 'bid', // { value } — dichiarazione
    PLAY: 'play', // { card: { suit, value } } — carta giocata
    COLLECT: 'collect', // {} — chi ha vinto la presa la raccoglie
-   SETTINGS: 'settings', // { turnSeconds } — solo l'host: secondi per mossa (0 = nessun limite)
+   SETTINGS: 'settings', // { turnSeconds }, { stake } o { paidPlaces: 1 | 2 } — solo l'host: secondi per mossa (0 = nessun limite); quota a testa in euro
+   //                          della partita a soldi (0 = non a soldi, solo in sala d'attesa: cambiarla toglie il "pronto" a tutti)
    PAUSE: 'pause', // { paused: boolean } — solo l'host, a partita iniziata
    CANCEL: 'cancel', // {} — solo l'host: chiude la partita (in corso o finita) e torna alla sala d'attesa
    KICK: 'kick', // { seat } o { spectator: id } — solo l'host: espelle un giocatore o uno spettatore (in sala d'attesa libera il posto; a partita
@@ -46,6 +49,16 @@ export const ERRORS = {
 
 /** Secondi per mossa che l'host può scegliere (0 = nessun limite). */
 export const TURN_SECONDS_OPTIONS = [0, 15, 20, 30, 45, 60, 90, 120];
+
+/** Quota massima a testa di una partita a soldi (euro). */
+export const MAX_STAKE = 1000;
+
+/** La quota come la scrive l'host: un numero da 0 a MAX_STAKE, arrotondato ai centesimi; null se non valida. */
+export function cleanStake(value) {
+   const n = typeof value === 'string' ? Number(value.replace(',', '.')) : value;
+   if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > MAX_STAKE) return null;
+   return Math.round(n * 100) / 100;
+}
 
 export const ROOM_CODE_LENGTH = 4;
 // Niente lettere/cifre che si confondono (0/O, 1/I/L)

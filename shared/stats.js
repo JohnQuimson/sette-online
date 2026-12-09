@@ -108,3 +108,16 @@ export function awards(stats) {
 
    return out;
 }
+
+/**
+ * Partita a soldi: chi si prende il piatto. `paidPlaces` 1 = vince solo il primo, 2 = vince anche il secondo.
+ * A pari merito per il primo posto i primi si dividono il piatto e non c'è un secondo; a pari merito per il secondo
+ * posto i secondi si dividono la loro parte. Restituisce { first: [posti], second: [posti] }.
+ */
+export function moneyWinners(totals, paidPlaces = 1) {
+   const places = ranking(totals);
+   const at = (place) => places.filter((r) => r.place === place).map((r) => r.seat);
+   const first = at(1);
+   const second = paidPlaces === 2 && first.length === 1 ? at(2) : [];
+   return { first, second };
+}

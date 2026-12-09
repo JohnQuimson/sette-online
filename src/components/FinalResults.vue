@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
-import { seatStats, cumulative } from '@shared/stats.js';
+import { seatStats, cumulative, moneyWinners } from '@shared/stats.js';
+import { formatMoney } from '@/lib/money.js';
 
 // Risultato di fine partita: podio, classifica con le statistiche e l'andamento dei punti mano
 // per mano. Tutto si calcola dallo storico che il server ha già mandato (view.history).
@@ -8,6 +9,8 @@ const props = defineProps({
    view: { type: Object, required: true }, // vedi viewFor() in shared/game.js
    players: { type: Array, required: true }, // [{ seat, name }]
    isHost: { type: Boolean, default: false },
+   stake: { type: Number, default: 0 }, // partita a soldi: quota a testa in euro (0 = non a soldi)
+   paidPlaces: { type: Number, default: 1 }, // 1 = vince solo il primo, 2 = anche il secondo
 });
 const emit = defineEmits(['close', 'new-game']);
 
@@ -22,6 +25,15 @@ const winners = computed(() => rows.value.filter((r) => r.place === 1));
 const iWon = computed(() => winners.value.some((w) => w.seat === me.value));
 const stats = computed(() => seatStats(props.view.history, n.value));
 const statOf = (seat) => stats.value[seat];
+// partita a soldi: si dice solo quanto ci siamo giocati e chi vince, non quanto guadagna ognuno
+const money = computed(() => moneyWinners(props.view.totals, props.paidPlaces));
+const names = (seats) => seats.map(nameOf).join(' e ');
+const moneyText = computed(() => {
+   const { first, second } = money.value;
+   if (first.length > 1) return `Se lo dividono ${names(first)}`;
+   if (second.length) return `Vincono ${names(first)} (primo) e ${names(second)} (secondo)`;
+   return `Vince ${names(first)}`;
+});
 
 const title = computed(() => {
    if (winners.value.length > 1) return iWon.value ? 'Vittoria condivisa: c’è anche la tua!' : 'Vittoria condivisa';
@@ -133,6 +145,9 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
             <header class="head">
                <h2 id="final-title" :class="{ won: iWon }">{{ title }}</h2>
                <p class="muted">{{ subtitle }}</p>
+               <p v-if="stake" class="money-result">
+                  Ci siamo giocati <b>{{ formatMoney(stake * n) }}</b>. {{ moneyText }}.
+               </p>
             </header>
 
             <!-- Podio -->
@@ -296,6 +311,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
                </button>
                <p v-else class="muted wait">Aspettiamo che {{ nameOf(0) }} avvii una nuova partita.</p>
                <button type="button" class="link" @click="emit('close')">Torna al tavolo</button>
+               <router-link to="/" class="link">Torna all'inizio</router-link>
             </footer>
          </div>
       </div>
@@ -598,6 +614,17 @@ svg {
 }
 
 /* ---------- Azioni ---------- */
+
+.money-result {
+   margin: 10px 0 0;
+   font-size: 1.1rem;
+   font-weight: 600;
+   color: var(--c-accent-soft);
+}
+
+.money-result b {
+   color: var(--c-text);
+}
 
 .actions {
    display: flex;

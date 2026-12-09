@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue';
 import PlayingCard from './PlayingCard.vue';
+import { sortHand } from '@shared/cards.js';
 
 // La tua mano. Un tocco gioca la carta; tenendo premuto e trascinando la sposti per riordinarla.
 // L'ordine è solo tuo: vive nell'app e il server non lo sa.
@@ -16,7 +17,7 @@ const byId = computed(() => Object.fromEntries(props.cards.map((c) => [idOf(c), 
 const isPlayable = (c) => props.playable.some((p) => p.suit === c.suit && p.value === c.value);
 
 // Ordine corrente (id delle carte). Niente riordino automatico: una mano nuova resta nell'ordine in cui è stata
-// data, e quando la mano cambia si tiene l'ordine scelto (trascinando) per le carte rimaste.
+// data, e quando la mano cambia si tiene l'ordine scelto (trascinando o con "Ordina carte") per le carte rimaste.
 const order = ref([]);
 watch(
    () => props.cards,
@@ -30,6 +31,9 @@ watch(
 );
 
 const ordered = computed(() => order.value.map((id) => byId.value[id]).filter(Boolean));
+
+// "Ordina carte": per seme, dalla più bassa alla più alta, alternando semi neri e rossi
+const sortHandNow = () => (order.value = sortHand(props.cards).map(idOf));
 
 // ---------- tocco e trascinamento ----------
 
@@ -95,6 +99,7 @@ function key(event, card) {
 
 <template>
    <div class="hand-wrap">
+      <button v-if="cards.length > 1" type="button" class="sort-btn" @click="sortHandNow">Ordina carte</button>
       <div class="hand" :style="{ '--n': ordered.length }" role="group" aria-label="Le tue carte">
          <div
             v-for="c in ordered"
@@ -120,6 +125,7 @@ function key(event, card) {
 
 <style scoped>
 .hand-wrap {
+   position: relative;
    container-type: inline-size;
    display: flex;
    flex-direction: column;
@@ -135,6 +141,31 @@ function key(event, card) {
    justify-content: center;
    gap: var(--gap);
    padding-top: 14px; /* spazio per il sollevamento della carta */
+}
+
+.sort-btn {
+   position: absolute;
+   top: -6px;
+   right: 0;
+   z-index: 6;
+   padding: 3px 10px;
+   border-radius: 999px;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface-2);
+   color: var(--c-muted);
+   font: inherit;
+   font-size: 0.75rem;
+   font-weight: 600;
+   cursor: pointer;
+}
+
+.sort-btn:hover {
+   color: var(--c-text);
+}
+
+.sort-btn:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 3px var(--c-focus);
 }
 
 .slot {

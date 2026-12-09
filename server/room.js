@@ -3,7 +3,16 @@
 // e a ciascuno si manda solo la sua vista (mai le carte degli altri, mai i token).
 import { Server } from 'partyserver';
 import { MIN_PLAYERS, MAX_PLAYERS } from '../shared/cards.js';
-import { S, C, ERRORS, TURN_SECONDS_OPTIONS, MAX_SPECTATORS, cleanName, isValidRoomCode } from '../shared/protocol.js';
+import {
+   S,
+   C,
+   ERRORS,
+   TURN_SECONDS_OPTIONS,
+   MAX_SPECTATORS,
+   cleanName,
+   cleanStake,
+   isValidRoomCode,
+} from '../shared/protocol.js';
 import {
    setupGame,
    drawForSetup,
@@ -52,11 +61,13 @@ const ROOM_TTL_MS = 6 * 60 * 60 * 1000; // una stanza rimasta vuota per 6 ore vi
 /** Lo stato di una stanza nuova (e di una stanza appena chiusa). */
 const freshState = () => ({
    phase: 'lobby',
-   // [{ token, name, seat, bot?, addedBot? }] — bot: gioca il server (espulso a partita iniziata, oppure
-   // addedBot: un bot aggiunto dall'host per arrivare al numero di giocatori)
+   // [{ token, name, seat, bot?, addedBot?, ready? }] — bot: gioca il server (espulso a partita iniziata, oppure
+   // addedBot: un bot aggiunto dall'host per arrivare al numero di giocatori); ready: "Pronto" in sala d'attesa
    players: [],
    game: null, // vedi shared/game.js
    turnSeconds: 0, // secondi per mossa, 0 = nessun limite
+   stake: 0, // partita a soldi: quota a testa in euro (0 = non a soldi)
+   paidPlaces: 1, // partita a soldi: 1 = vince solo il primo, 2 = vince anche il secondo (vedi moneyWinners)
    paused: false,
    deadline: null, // quando scade il turno in corso (ms), null se non c'è timer o è in pausa
    pausedRemaining: null, // ms che restavano quando l'host ha messo in pausa
@@ -188,6 +199,7 @@ export class Room extends Server {
          return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non valido.');
 
       if (msg.type === C.START) return this.start(conn, player);
+      if (msg.type === C.READY) return this.setReady(conn, player, msg);
       if (msg.type === C.RENAME) return this.rename(conn, player, msg);
       if (msg.type === C.DRAW) return this.drawForDealer(conn, player);
       if (msg.type === C.SHUFFLE_SEATS) return this.shuffleSeats(conn, player);
@@ -214,13 +226,28 @@ export class Room extends Server {
       if (this.state.players.length < MIN_PLAYERS) {
          return this.deny(conn, ERRORS.NOT_ALLOWED, `Servono almeno ${MIN_PLAYERS} giocatori.`);
       }
+      await this.goToTable();
+   }
 
+   /** Tutti al tavolo (fase 'setup'): l'ha deciso l'host, oppure sono tutti pronti. */
+   async goToTable() {
       this.state.game = setupGame(this.state.players.length);
+      for (const p of this.state.players) p.ready = false; // alla prossima sala d'attesa si ricomincia da capo
       this.state.recorded = false;
       this.state.phase = 'playing';
       await this.save();
       this.broadcastLobby();
       this.broadcastGame();
+   }
+
+   /** "Pronto" in sala d'attesa. Quando sono pronti tutti (e sono almeno 4) si va al tavolo da soli. */
+   async setReady(conn, player, msg) {
+      if (this.state.phase !== 'lobby') return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è già iniziata.');
+      player.ready = msg.ready === true;
+      const all = this.state.players.every((p) => p.bot || p.ready);
+      if (player.ready && all && this.state.players.length >= MIN_PLAYERS) return await this.goToTable();
+      await this.save();
+      this.broadcastLobby();
    }
 
    /** Cambia il proprio nome. Solo in sala d'attesa: a partita iniziata (anche al tavolo) i nomi restano com'erano. */
@@ -310,6 +337,7 @@ export class Room extends Server {
 
       this.state.phase = 'lobby';
       this.state.game = null;
+      for (const p of this.state.players) p.ready = false;
       // chi era stato espulso a partita iniziata (e giocava il bot) non torna in sala d'attesa; i bot aggiunti sì
       this.state.players = this.state.players.filter((p) => !p.bot || p.addedBot);
       this.renumber();
@@ -446,6 +474,8 @@ export class Room extends Server {
             id: `${this.name}-${endedAt}`,
             room: this.name,
             endedAt,
+            stake: this.state.stake ?? 0,
+            paidPlaces: this.state.paidPlaces ?? 1,
             players,
          });
       } catch (error) {
@@ -457,6 +487,8 @@ export class Room extends Server {
 
    async setSettings(conn, player, msg) {
       if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può cambiarlo.');
+      if (msg.stake !== undefined) return this.setStake(conn, msg.stake);
+      if (msg.paidPlaces !== undefined) return this.setPaidPlaces(conn, msg.paidPlaces);
       if (!TURN_SECONDS_OPTIONS.includes(msg.turnSeconds)) {
          return this.deny(conn, ERRORS.BAD_REQUEST, 'Tempo non valido.');
       }
@@ -470,6 +502,33 @@ export class Room extends Server {
       await this.save();
       this.broadcastLobby();
       this.broadcastGame();
+   }
+
+   /** Partita a soldi: la quota si decide in sala d'attesa. Se cambia, chi era pronto deve confermare di nuovo. */
+   async setStake(conn, value) {
+      if (this.state.phase !== 'lobby') {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'La quota si decide in sala d’attesa, prima di iniziare.');
+      }
+      const stake = cleanStake(value);
+      if (stake === null) return this.deny(conn, ERRORS.BAD_REQUEST, 'Quota non valida.');
+      if (stake === this.state.stake) return;
+      this.state.stake = stake;
+      for (const p of this.state.players) p.ready = false;
+      await this.save();
+      this.broadcastLobby();
+   }
+
+   /** Partita a soldi: vince solo il primo (1) o anche il secondo (2). Come la quota: in sala d'attesa, azzera i "pronto". */
+   async setPaidPlaces(conn, value) {
+      if (this.state.phase !== 'lobby') {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Si decide in sala d’attesa, prima di iniziare.');
+      }
+      if (value !== 1 && value !== 2) return this.deny(conn, ERRORS.BAD_REQUEST, 'Scelta non valida.');
+      if (value === (this.state.paidPlaces ?? 1)) return;
+      this.state.paidPlaces = value;
+      for (const p of this.state.players) p.ready = false;
+      await this.save();
+      this.broadcastLobby();
    }
 
    async setPause(conn, player, msg) {
@@ -675,6 +734,8 @@ export class Room extends Server {
             type: S.LOBBY,
             phase: this.state.phase,
             turnSeconds: this.state.turnSeconds,
+            stake: this.state.stake ?? 0,
+            paidPlaces: this.state.paidPlaces ?? 1,
             spectators: this.spectatorList(excludeId).map(({ id, name, token }) => ({
                id,
                name,
@@ -687,6 +748,7 @@ export class Room extends Server {
                host: p.seat === 0,
                bot: p.bot === true,
                addedBot: p.addedBot === true,
+               ready: p.bot === true || p.ready === true,
             })),
          }),
          excludeId ? [excludeId] : [],
