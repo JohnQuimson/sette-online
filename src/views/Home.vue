@@ -66,7 +66,6 @@ function join() {
             <span class="fc right"><PlayingCard :card="{ suit: 'H', value: '7' }" /></span>
          </div>
          <h1><span class="wordmark">Sette</span> <span class="online">online</span></h1>
-         <p class="tagline">Il nostro gioco di prese, ognuno dal suo dispositivo.</p>
       </header>
 
       <section class="panel actions">
@@ -116,29 +115,43 @@ function join() {
          </form>
       </section>
 
+      <!-- Tutorial e Storico: due pulsanti uguali, affiancati sotto il pannello -->
+      <nav class="home-links" aria-label="Altro">
+         <router-link to="/tutorial" class="home-link">
+            <span class="hl-icon" aria-hidden="true">
+               <svg viewBox="0 0 24 24" width="22" height="22">
+                  <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+                  <path
+                     d="M9.5 9.2a2.6 2.6 0 115 .9c0 1.6-2.5 1.8-2.5 3.6"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2"
+                     stroke-linecap="round"
+                  />
+                  <circle cx="12" cy="17" r="1.2" fill="currentColor" />
+               </svg>
+            </span>
+            <span class="hl-text">
+               <span class="hl-title">Tutorial</span>
+               <span class="hl-sub">Come si gioca</span>
+            </span>
+         </router-link>
+         <router-link to="/storico" class="home-link">
+            <span class="hl-icon" aria-hidden="true">
+               <svg viewBox="0 0 24 24" width="22" height="22">
+                  <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+                  <path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+               </svg>
+            </span>
+            <span class="hl-text">
+               <span class="hl-title">Storico</span>
+               <span class="hl-sub">Partite finite</span>
+            </span>
+         </router-link>
+      </nav>
+
       <footer class="home-foot">
-         <router-link to="/tutorial" class="tutorial-link">
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-               <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
-               <path
-                  d="M9.5 9.2a2.6 2.6 0 115 .9c0 1.6-2.5 1.8-2.5 3.6"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-               />
-               <circle cx="12" cy="17" r="1.2" fill="currentColor" />
-            </svg>
-            Tutorial
-         </router-link>
          <span class="signature">© 2026 · John H. Quimson</span>
-         <router-link to="/storico" class="tutorial-link history-link">
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-               <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
-               <path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            </svg>
-            Storico
-         </router-link>
       </footer>
    </main>
 </template>
@@ -242,57 +255,92 @@ h1 .wordmark {
    background: var(--c-line);
 }
 
-.home-foot {
-   margin-top: auto;
+.home-links {
    display: grid;
-   grid-template-columns: 1fr auto 1fr;
-   align-items: end;
-   gap: 8px;
+   grid-template-columns: 1fr 1fr;
+   gap: 10px;
+   margin-top: -10px; /* vicini al pannello: fanno parte dello stesso blocco */
 }
 
-/* nel piede della Home la firma non si sposta da sola: ci pensa la griglia */
+.home-link {
+   display: flex;
+   align-items: center;
+   gap: 12px;
+   min-height: 64px;
+   padding: 10px 14px 10px 10px;
+   border-radius: 20px;
+   background: var(--c-surface);
+   border: 1px solid var(--c-line);
+   color: var(--c-text);
+   text-decoration: none;
+   transition:
+      border-color 0.15s,
+      background 0.15s;
+}
+
+.home-link:hover {
+   border-color: var(--c-accent-line);
+   background: var(--c-surface-2);
+}
+
+.home-link:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.hl-icon {
+   display: grid;
+   place-items: center;
+   flex-shrink: 0;
+   width: 42px;
+   height: 42px;
+   border-radius: 14px;
+   background: var(--c-accent-bg);
+   color: var(--c-accent);
+}
+
+.hl-text {
+   display: flex;
+   flex-direction: column;
+   min-width: 0;
+   line-height: 1.2;
+}
+
+.hl-title {
+   font-weight: 700;
+   font-size: 1rem;
+}
+
+.hl-sub {
+   font-size: 0.8rem;
+   color: var(--c-muted);
+   white-space: nowrap;
+   overflow: hidden;
+   text-overflow: ellipsis;
+}
+
+.home-foot {
+   margin-top: auto;
+   display: flex;
+   justify-content: center;
+}
+
+/* nel piede della Home la firma non si sposta da sola */
 .home-foot .signature {
    margin-top: 0;
    padding-top: 0;
 }
 
-.tutorial-link {
-   justify-self: start;
-   display: inline-flex;
-   align-items: center;
-   gap: 6px;
-   padding: 8px 12px;
-   min-height: 44px;
-   border-radius: 999px;
-   color: var(--c-muted);
-   font-size: 0.95rem;
-   font-weight: 600;
-   text-decoration: none;
-   transition:
-      color 0.15s,
-      background 0.15s;
-}
-
-@media (max-width: 420px) {
-   .home-foot .signature {
-      font-size: 0.7rem;
-      letter-spacing: 0.04em;
-      white-space: nowrap;
+/* telefono stretto: niente sottotitolo, icona più piccola */
+@media (max-width: 360px) {
+   .hl-sub {
+      display: none;
    }
-}
 
-.history-link {
-   justify-self: end;
-}
-
-.tutorial-link:hover {
-   color: var(--c-accent);
-   background: var(--c-surface);
-}
-
-.tutorial-link:focus-visible {
-   outline: none;
-   box-shadow: 0 0 0 4px var(--c-focus);
+   .hl-icon {
+      width: 36px;
+      height: 36px;
+   }
 }
 
 .create {
