@@ -1,5 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
+import { moneyWinners } from '@shared/stats.js';
+import { formatMoney } from '@/lib/money.js';
 
 // Lo storico delle partite finite: quando, chi c'era, punti, quante mani hanno centrato e la classifica.
 // Si legge da /api/history (le ultime 100). Le partite annullate non ci sono.
@@ -26,6 +28,20 @@ const winners = (game) => game.players.filter((p) => p.place === 1).map((p) => p
 const winnerText = (game) => {
    const names = winners(game);
    return names.length > 1 ? `Hanno vinto ${names.join(' e ')}` : `Ha vinto ${names[0]}`;
+};
+
+// Partita a soldi: quanto ci si è giocati e chi l'ha vinto (mai quanto prende ognuno)
+const moneyText = (game) => {
+   const totals = [];
+   for (const p of game.players) totals[p.seat] = p.points;
+   const { first, second } = moneyWinners(totals, game.paidPlaces ?? 1);
+   const name = (seat) => game.players.find((p) => p.seat === seat)?.name ?? '?';
+   const pot = formatMoney(game.stake * game.players.length);
+   let who;
+   if (first.length > 1) who = `Se lo dividono ${first.map(name).join(' e ')}`;
+   else if (second.length) who = `Vincono ${name(first[0])} (primo) e ${second.map(name).join(' e ')} (secondo)`;
+   else who = `Vince ${name(first[0])}`;
+   return { pot, who, each: formatMoney(game.stake) };
 };
 
 const count = computed(() => games.value.length);
@@ -59,6 +75,11 @@ const count = computed(() => games.value.length);
                <span class="muted">{{ game.players.length }} giocatori · stanza {{ game.room }}</span>
             </header>
             <p class="winner">🏆 {{ winnerText(game) }}</p>
+            <p v-if="game.stake" class="money">
+               <span class="money-tag">A soldi</span>
+               Ci siamo giocati <b>{{ moneyText(game).pot }}</b> ({{ moneyText(game).each }} a testa).
+               {{ moneyText(game).who }}.
+            </p>
 
             <table class="rank">
                <caption class="sr-only">
@@ -172,6 +193,27 @@ h1 {
 .winner {
    margin: 8px 0 10px;
    color: var(--c-accent);
+   font-weight: 700;
+}
+
+.money {
+   margin: -4px 0 10px;
+   font-size: 0.92rem;
+   color: var(--c-muted);
+}
+
+.money b {
+   color: var(--c-text);
+}
+
+.money-tag {
+   margin-right: 4px;
+   padding: 1px 8px;
+   border-radius: 999px;
+   background: var(--c-accent-bg);
+   border: 1px solid var(--c-accent-line);
+   color: var(--c-accent-soft);
+   font-size: 0.75rem;
    font-weight: 700;
 }
 

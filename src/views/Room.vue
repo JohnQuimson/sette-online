@@ -2,10 +2,11 @@
 import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
 import { useRoute } from 'vue-router';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
-import { S, C, ERRORS, cleanName, cleanStake, MAX_STAKE } from '@shared/protocol.js';
+import { S, C, ERRORS, cleanName } from '@shared/protocol.js';
 import { formatMoney } from '@/lib/money.js';
 import Game from '@/components/Game.vue';
 import TimerSelect from '@/components/TimerSelect.vue';
+import MoneySettings from '@/components/MoneySettings.vue';
 import JoinForm from '@/components/JoinForm.vue';
 import { connectRoom } from '@/lib/room.js';
 import { getSavedName, saveName, isProfile, logout } from '@/lib/identity.js';
@@ -28,7 +29,6 @@ const timer = ref({ seconds: 0, paused: false, remainingMs: null }); // timer pe
 const timerAt = ref(Date.now()); // quando è arrivato `timer`: i secondi rimasti si calcolano da qui
 const turnSeconds = ref(0); // impostazione scelta dall'host (vale anche in sala d'attesa)
 const stake = ref(0); // partita a soldi: quota a testa in euro (0 = non a soldi)
-const stakeInput = ref(''); // la quota mentre l'host la scrive
 const paidPlaces = ref(1); // 1 = vince solo il primo, 2 = vince anche il secondo
 const confirmStart = ref(false); // l'host avvia ma non tutti sono pronti: si chiede conferma
 const error = ref(null);
@@ -66,11 +66,13 @@ function handleMessage(msg) {
       players.value = msg.players;
       spectators.value = msg.spectators ?? [];
       turnSeconds.value = msg.turnSeconds ?? 0;
-      paidPlaces.value = msg.paidPlaces ?? 1;
-      if ((msg.stake ?? 0) !== stake.value || stakeInput.value === '') {
-         stake.value = msg.stake ?? 0;
-         stakeInput.value = stake.value ? String(stake.value).replace('.', ',') : '';
+      const money = { stake: msg.stake ?? 0, paidPlaces: msg.paidPlaces ?? 1 };
+      // a partita in corso l'host ha cambiato la partita a soldi: lo si dice a tutti
+      if (game.value && !isHost.value && (money.stake !== stake.value || money.paidPlaces !== paidPlaces.value)) {
+         flash(moneyText(money.stake, money.paidPlaces, msg.players.length));
       }
+      stake.value = money.stake;
+      paidPlaces.value = money.paidPlaces;
       // si è tornati in sala d'attesa (partita annullata, anche mentre eri scollegato): via il tavolo
       if (msg.phase === 'lobby') game.value = null;
    } else if (msg.type === S.GAME) {
@@ -105,22 +107,14 @@ function startGame() {
 }
 const setReady = (ready) => send({ type: C.READY, ready });
 
-// Partita a soldi (solo l'host, in sala d'attesa): acceso con una quota di partenza, spento = quota 0
-const stakeOn = ref(false);
-function toggleStake(on) {
-   stakeOn.value = on;
-   if (!on) send({ type: C.SETTINGS, stake: 0 });
-   else if (cleanStake(stakeInput.value)) saveStake();
-}
-function saveStake() {
-   const value = cleanStake(stakeInput.value);
-   if (!value) {
-      stakeInput.value = stake.value ? String(stake.value).replace('.', ',') : '';
-      return;
-   }
-   if (value !== stake.value) send({ type: C.SETTINGS, stake: value });
-}
+// Partita a soldi (solo l'host, in sala d'attesa o a partita in corso): quota 0 = non a soldi
+const setStake = (value) => send({ type: C.SETTINGS, stake: value });
 const setPaidPlaces = (value) => send({ type: C.SETTINGS, paidPlaces: value });
+function moneyText(value, places, count) {
+   if (!value) return 'Non si gioca più a soldi.';
+   const who = places === 2 ? 'vincono primo e secondo' : 'vince solo il primo';
+   return `Partita a soldi: in palio ${formatMoney(value * count)}, ${who}.`;
+}
 // al tavolo, prima della prima mano (solo l'host)
 const drawDealer = () => send({ type: C.DRAW });
 const shuffleSeats = () => send({ type: C.SHUFFLE_SEATS });
@@ -309,6 +303,8 @@ onBeforeUnmount(() => {
             @collect="collect"
             @pause="setPause"
             @settings="setTurnSeconds"
+            @stake="setStake"
+            @paid-places="setPaidPlaces"
             @cancel="cancelGame"
             @kick="kickPlayer"
             @reveal="showCards"
@@ -404,48 +400,14 @@ onBeforeUnmount(() => {
                   Tempo per ogni mossa: {{ turnSeconds ? turnSeconds + ' secondi' : 'nessun limite' }}
                </p>
 
-               <template v-if="isHost">
-                  <label class="check">
-                     <input
-                        type="checkbox"
-                        :checked="stake > 0 || stakeOn"
-                        @change="toggleStake($event.target.checked)"
-                     />
-                     <span>Partita a soldi</span>
-                  </label>
-                  <div v-if="stake > 0 || stakeOn" class="field stake-field">
-                     <label for="stake">Quota a testa (€)</label>
-                     <input
-                        id="stake"
-                        v-model="stakeInput"
-                        class="input"
-                        inputmode="decimal"
-                        autocomplete="off"
-                        placeholder="es. 5"
-                        :aria-describedby="'stake-hint'"
-                        @change="saveStake"
-                        @keydown.enter.prevent="saveStake"
-                     />
-                     <p id="stake-hint" class="muted small-hint">
-                        <template v-if="stake > 0">In tutto ci giochiamo {{ formatMoney(pot) }}.</template>
-                        <template v-else>Fino a {{ MAX_STAKE }} € a testa.</template>
-                     </p>
-                  </div>
-                  <div v-if="stake > 0 || stakeOn" class="seg" role="radiogroup" aria-label="Chi vince i soldi">
-                     <button
-                        v-for="opt in [1, 2]"
-                        :key="opt"
-                        type="button"
-                        role="radio"
-                        class="seg-btn"
-                        :class="{ on: paidPlaces === opt }"
-                        :aria-checked="paidPlaces === opt"
-                        @click="setPaidPlaces(opt)"
-                     >
-                        {{ opt === 1 ? 'Vince solo il primo' : 'Vince anche il secondo' }}
-                     </button>
-                  </div>
-               </template>
+               <MoneySettings
+                  v-if="isHost"
+                  :stake="stake"
+                  :paid-places="paidPlaces"
+                  :player-count="players.length"
+                  @stake="setStake"
+                  @paid-places="setPaidPlaces"
+               />
                <p v-else-if="stake > 0" class="money-line">
                   Partita a soldi: <b>{{ formatMoney(stake) }}</b> a testa, in tutto {{ formatMoney(pot) }}.
                   {{ paidPlaces === 2 ? 'Vincono primo e secondo.' : 'Vince solo il primo.' }}
@@ -659,60 +621,6 @@ onBeforeUnmount(() => {
    margin: 0;
    font-size: 1rem;
    color: var(--c-muted);
-}
-
-.check {
-   display: flex;
-   align-items: center;
-   gap: 10px;
-   min-height: 44px;
-   font-weight: 600;
-   cursor: pointer;
-}
-
-.check input {
-   width: 22px;
-   height: 22px;
-   accent-color: var(--c-accent);
-}
-
-.stake-field .input {
-   max-width: 160px;
-}
-
-.small-hint {
-   margin: 6px 0 0;
-   font-size: 0.85rem;
-}
-
-.seg {
-   display: grid;
-   grid-template-columns: 1fr 1fr;
-   gap: 6px;
-}
-
-.seg-btn {
-   min-height: 48px;
-   padding: 6px 10px;
-   border-radius: 12px;
-   border: 1px solid var(--c-line-strong);
-   background: var(--c-surface);
-   color: var(--c-text);
-   font: inherit;
-   font-size: 0.9rem;
-   font-weight: 600;
-   cursor: pointer;
-}
-
-.seg-btn.on {
-   background: var(--c-accent-bg);
-   border-color: var(--c-accent);
-   color: var(--c-accent-soft);
-}
-
-.seg-btn:focus-visible {
-   outline: none;
-   box-shadow: 0 0 0 4px var(--c-focus);
 }
 
 .money-line {

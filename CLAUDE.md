@@ -205,8 +205,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    anche al tavolo, il server rifiuta. Il nome nuovo si salva sul dispositivo e `connectRoom` rilegge il nome a ogni
    riconnessione, così non torna indietro.
    **Classifica e fine partita** (08/12, rivisto 09/12): nella colonna destra "Tabellone" e "Classifica" stanno affiancati.
-   La **Classifica** non è più a tutto schermo: apre un **pannello a destra** (colonna in più nella griglia, `.game.rank-on`;
-   in verticale scorre sopra il lato destro) e si continua a giocare; resta aperta o chiusa come la si lascia (localStorage
+   La **Classifica** non è più a tutto schermo: apre un **pannello sopra il lato destro del tavolo** (stessa area della
+   griglia, `grid-area: table`: il tavolo **non si stringe**; in verticale scorre sopra il lato destro) e si continua a giocare; resta aperta o chiusa come la si lascia (localStorage
    `sette-rank-open`). Su telefono si apre dall'icona in alto. Dopo la 14ª mano **niente riepilogo**: si va dritti a
    `FinalResults`, senza i riconoscimenti (`awards` resta in `stats.js`) e con il link **"Torna all'inizio"** (anche sul
    tavolo a partita finita). Il riepilogo di mano non ha più la legenda sul punteggio.
@@ -216,12 +216,15 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    escluso) non è pronto compare "Attenzione, non tutti i giocatori hanno messo pronto" con **Gioca lo stesso** / **Annulla**.
    Il "pronto" si azzera andando al tavolo, annullando e quando cambia la quota. **Partita a soldi**: in "Impostazioni" l'host
    spunta "Partita a soldi" e scrive la quota a testa (`C.SETTINGS { stake }`, `state.stake` in euro, `cleanStake` in
-   `protocol.js`, max `MAX_STAKE`; solo in sala d'attesa). L'host sceglie anche **"Vince solo il primo" / "Vince anche il
+   `protocol.js`, max `MAX_STAKE`). L'host sceglie anche **"Vince solo il primo" / "Vince anche il
    secondo"** (`C.SETTINGS { paidPlaces: 1 | 2 }`, `state.paidPlaces`; cambiarla azzera i "pronto"). Chi vince lo dice
    `moneyWinners` in `stats.js` (testato): a pari merito per il primo posto i primi si dividono il piatto (e non c'è un
    secondo); secondi a pari merito si dividono la loro parte. **Non si scrive mai quanto guadagna ognuno**: al tavolo "in
-   palio X €" (e nella ⓘ e nella classifica), nei risultati "Ci siamo giocati X €. Vince …". Quota e `paidPlaces` vanno
-   anche nello storico.
+   palio X €" (e nella ⓘ e nella classifica), nei risultati "Ci siamo giocati X €. Vince …". Quota e `paidPlaces` si cambiano
+   anche **a partita in corso** (solo l'host, ingranaggio → "Partita a soldi", stesso componente
+   [MoneySettings.vue](src/components/MoneySettings.vue) della sala d'attesa; agli altri compare un avviso); il server
+   rifiuta solo a partita finita (`moneyLocked`). Nello storico va il valore di fine partita e la pagina `/storico` mostra
+   "A soldi · Ci siamo giocati X € (Y a testa). Vince …".
    **Comandi nella colonna** (09/12): un solo pulsante principale alla volta con una riga sopra che dice perché tocca a te
    ("Sei il dealer", "Hai preso tu", "1 · Posti e dealer"); le azioni secondarie al tavolo sono link ("Randomizza posti",
    "Estrai di nuovo"). Quando non tocchi tu c'è scritto chi si aspetta ("X mescola e dà le carte", "Dichiara X…").

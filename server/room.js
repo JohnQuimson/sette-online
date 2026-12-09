@@ -504,11 +504,15 @@ export class Room extends Server {
       this.broadcastGame();
    }
 
-   /** Partita a soldi: la quota si decide in sala d'attesa. Se cambia, chi era pronto deve confermare di nuovo. */
+   /** La partita a soldi si può cambiare in sala d'attesa e a partita in corso, non quando è finita (è già nello storico). */
+   moneyLocked() {
+      return this.state.phase === 'playing' && this.state.game?.phase === 'finished';
+   }
+
+   /** Partita a soldi: la quota a testa. Se cambia, chi era pronto deve confermare di nuovo. */
    async setStake(conn, value) {
-      if (this.state.phase !== 'lobby') {
-         return this.deny(conn, ERRORS.NOT_ALLOWED, 'La quota si decide in sala d’attesa, prima di iniziare.');
-      }
+      if (this.moneyLocked())
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è finita: la quota non cambia più.');
       const stake = cleanStake(value);
       if (stake === null) return this.deny(conn, ERRORS.BAD_REQUEST, 'Quota non valida.');
       if (stake === this.state.stake) return;
@@ -518,11 +522,9 @@ export class Room extends Server {
       this.broadcastLobby();
    }
 
-   /** Partita a soldi: vince solo il primo (1) o anche il secondo (2). Come la quota: in sala d'attesa, azzera i "pronto". */
+   /** Partita a soldi: vince solo il primo (1) o anche il secondo (2). Come la quota: azzera i "pronto". */
    async setPaidPlaces(conn, value) {
-      if (this.state.phase !== 'lobby') {
-         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Si decide in sala d’attesa, prima di iniziare.');
-      }
+      if (this.moneyLocked()) return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è finita: non si cambia più.');
       if (value !== 1 && value !== 2) return this.deny(conn, ERRORS.BAD_REQUEST, 'Scelta non valida.');
       if (value === (this.state.paidPlaces ?? 1)) return;
       this.state.paidPlaces = value;

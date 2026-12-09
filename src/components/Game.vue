@@ -10,6 +10,7 @@ import HandSummary from './HandSummary.vue';
 import FinalResults from './FinalResults.vue';
 import KickDialog from './KickDialog.vue';
 import SpectatorHands from './SpectatorHands.vue';
+import MoneySettings from './MoneySettings.vue';
 import { formatMoney } from '@/lib/money.js';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
@@ -43,6 +44,8 @@ const emit = defineEmits([
    'draw',
    'shuffle-seats',
    'begin',
+   'stake',
+   'paid-places',
 ]);
 
 // Tempi delle animazioni (ms)
@@ -124,6 +127,7 @@ watch(
 const kickOpen = ref(false);
 const menuOpen = ref(false); // il menu dell'ingranaggio
 const infoOpen = ref(false); // su telefono: la finestra con i dati non rilevanti (icona ⓘ)
+const moneyOpen = ref(false); // l'host cambia la partita a soldi a partita in corso
 // gli spettatori che l'host ha autorizzato a vedere le mani di tutti: lo sa ogni giocatore
 const viewers = computed(() => props.spectators.filter((w) => w.cards));
 const viewersText = computed(() =>
@@ -487,6 +491,7 @@ function onKey(event) {
    if (event.key !== 'Escape') return;
    if (menuOpen.value) menuOpen.value = false;
    else if (infoOpen.value) infoOpen.value = false;
+   else if (moneyOpen.value) moneyOpen.value = false;
    else if (confirmCancel.value) confirmCancel.value = false;
    else if (boardOpen.value) closeBoard();
    else if (rankOpen.value) closeRank();
@@ -518,7 +523,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-   <div class="game" :class="{ 'rank-on': rankOpen }">
+   <div class="game">
       <!-- Sempre visibile: stanza, mano, di chi è il turno, tempo -->
       <header class="bar">
          <div class="info">
@@ -718,6 +723,25 @@ onBeforeUnmount(() => {
                               />
                            </svg>
                            <span>Link per guardare</span>
+                        </button>
+                        <button
+                           v-if="!finished"
+                           type="button"
+                           role="menuitem"
+                           class="menu-item"
+                           @click="pick(() => (moneyOpen = true))"
+                        >
+                           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                              <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+                              <path
+                                 d="M15.5 8.5a4.5 4.5 0 100 7M7 11h6M7 13.5h6"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="2"
+                                 stroke-linecap="round"
+                              />
+                           </svg>
+                           <span>Partita a soldi</span>
                         </button>
                         <button
                            v-if="!finished"
@@ -1114,6 +1138,25 @@ onBeforeUnmount(() => {
          <span>Tocca a te</span>
       </div>
 
+      <!-- Partita a soldi, a partita in corso (solo l'host): ogni modifica vale subito per tutti -->
+      <Teleport to="body">
+         <div v-if="moneyOpen && isHost && !finished" class="confirm-backdrop" @click.self="moneyOpen = false">
+            <section class="confirm money-card" role="dialog" aria-modal="true" aria-labelledby="money-title">
+               <h2 id="money-title">Partita a soldi</h2>
+               <p class="muted">Le modifiche valgono subito e le vedono tutti.</p>
+               <MoneySettings
+                  id-prefix="game-money"
+                  :stake="stake"
+                  :paid-places="paidPlaces"
+                  :player-count="view.playerCount"
+                  @stake="emit('stake', $event)"
+                  @paid-places="emit('paid-places', $event)"
+               />
+               <button type="button" class="btn btn-primary btn-lg money-done" @click="moneyOpen = false">Fatto</button>
+            </section>
+         </div>
+      </Teleport>
+
       <!-- Conferma prima di annullare la partita -->
       <Teleport to="body">
          <div v-if="confirmCancel" class="confirm-backdrop" @click.self="confirmCancel = false">
@@ -1500,6 +1543,15 @@ onBeforeUnmount(() => {
 .info-btn:focus-visible {
    outline: none;
    box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+.money-card {
+   border-color: var(--c-line-strong);
+}
+
+.money-done {
+   width: 100%;
+   margin-top: 20px;
 }
 
 .info-card .btn {
@@ -2157,25 +2209,25 @@ onBeforeUnmount(() => {
 
 /* ---------- Classifica: pannello a destra ---------- */
 
-/* con la classifica aperta la griglia ha una colonna in più, a destra: il tavolo si stringe ma resta in vista */
-.game.rank-on {
-   grid-template-columns: minmax(0, 1fr) clamp(200px, 20vw, 280px) clamp(170px, 16vw, 230px);
-   grid-template-areas:
-      'bar bar bar'
-      'table dock rank'
-      'hand dock rank';
-}
-
+/* la classifica sta sopra il lato destro del tavolo: il tavolo non si stringe e la partita resta in vista */
 .rank-panel {
-   grid-area: rank;
+   grid-area: table;
+   justify-self: end;
+   align-self: start;
+   position: relative;
+   z-index: 30;
+   width: clamp(190px, 18vw, 250px);
+   max-height: calc(100% - 12px);
+   margin: 6px;
    min-height: 0;
+   background: color-mix(in srgb, var(--c-panel) 94%, transparent);
+   box-shadow: var(--c-shadow);
    display: flex;
    flex-direction: column;
    gap: 6px;
    padding: 10px;
    border-radius: 18px;
-   background: var(--c-panel);
-   border: 1px solid var(--c-line);
+   border: 1px solid var(--c-line-strong);
    overflow-y: auto;
    animation: rank-in 0.18s ease-out;
 }
@@ -2480,14 +2532,10 @@ onBeforeUnmount(() => {
       min-height: 64px;
    }
 
-   /* in verticale non c'è spazio per una colonna: la classifica scorre sopra il lato destro */
-   .game.rank-on {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: 'bar' 'table' 'dock' 'hand';
-   }
-
+   /* in verticale la classifica scorre sopra il lato destro, sotto la barra */
    .rank-panel {
       position: fixed;
+      margin: 0;
       top: calc(56px + env(safe-area-inset-top));
       right: calc(8px + env(safe-area-inset-right));
       z-index: 1500;
@@ -2572,15 +2620,8 @@ onBeforeUnmount(() => {
       gap: 6px 10px;
    }
 
-   .game.rank-on {
-      grid-template-columns: minmax(0, 1fr) clamp(186px, 22vw, 210px) clamp(140px, 18vw, 180px);
-      grid-template-areas:
-         'table bar rank'
-         'table dock rank'
-         'hand dock rank';
-   }
-
    .rank-panel {
+      width: clamp(150px, 20vw, 190px);
       padding: 6px;
       gap: 4px;
    }
