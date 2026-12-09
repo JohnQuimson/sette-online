@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue';
 import { SUIT_SYMBOLS } from '@shared/cards.js';
 import PlayingCard from '@/components/PlayingCard.vue';
+import SuitIcon from '@/components/SuitIcon.vue';
 
 // La guida per imparare a giocare: una pagina sola, passi numerati, parole semplici, esempi con le carte vere.
 // Le regole sono quelle di REGOLE.md (il motore le applica tutte).
@@ -131,10 +132,10 @@ const nextQuiz = () => {
          </dl>
          <p class="suits">
             I quattro semi:
-            <span class="b">{{ sym('C') }} fiori</span>
-            <span class="r">{{ sym('D') }} quadri</span>
-            <span class="r">{{ sym('H') }} cuori</span>
-            <span class="b">{{ sym('S') }} picche</span>
+            <span class="b"><SuitIcon suit="C" /> fiori</span>
+            <span class="r"><SuitIcon suit="D" /> quadri</span>
+            <span class="r"><SuitIcon suit="H" /> cuori</span>
+            <span class="b"><SuitIcon suit="S" /> picche</span>
          </p>
       </section>
 
@@ -199,11 +200,12 @@ const nextQuiz = () => {
                   </div>
                   <div class="with-cap">
                      <PlayingCard :card="c('9', 'C')" />
-                     <span>briscola {{ sym('C') }}</span>
+                     <span>briscola <SuitIcon suit="C" /></span>
                   </div>
                </div>
                <p class="note">
-                  Qui la briscola è <b>fiori</b> {{ sym('C') }}. Le carte di fiori, in questa mano, sono le più forti.
+                  Qui la briscola è <b>fiori</b> <SuitIcon suit="C" />. Le carte di fiori, in questa mano, sono le più
+                  forti.
                </p>
             </div>
          </li>
@@ -291,7 +293,7 @@ const nextQuiz = () => {
                      Le carte di altri semi non contano niente.
                   </li>
                </ol>
-               <p class="example-title">Esempio, la briscola è picche {{ sym('S') }}:</p>
+               <p class="example-title">Esempio, la briscola è picche <SuitIcon suit="S" />:</p>
                <div class="cards trick">
                   <div v-for="(p, i) in demoTrick" :key="p.who" class="with-cap" :class="{ win: i === 2 }">
                      <PlayingCard :card="p.card" :glow="i === 2" />
@@ -361,8 +363,9 @@ const nextQuiz = () => {
       <section class="box quiz" aria-labelledby="quiz-title">
          <h2 id="quiz-title">Prova tu: chi vince la presa?</h2>
          <p>
-            La briscola è <b :class="quiz.trump === 'H' || quiz.trump === 'D' ? 'r' : 'b'">{{ sym(quiz.trump) }}</b>.
-            Anna ha aperto. <b>Tocca la carta che vince.</b>
+            La briscola è
+            <b :class="quiz.trump === 'H' || quiz.trump === 'D' ? 'r' : 'b'"><SuitIcon :suit="quiz.trump" /></b>. Anna
+            ha aperto. <b>Tocca la carta che vince.</b>
          </p>
          <div class="cards quiz-cards">
             <button

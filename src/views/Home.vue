@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { isValidRoomCode, ROOM_CODE_LENGTH } from '@shared/protocol.js';
 import { isValidPin } from '@shared/profile.js';
 import { createRoom, CreateError } from '@/lib/rooms.js';
+import PlayingCard from '@/components/PlayingCard.vue';
 
 const router = useRouter();
 const joinCode = ref('');
@@ -59,8 +60,13 @@ function join() {
 <template>
    <main class="home">
       <header class="hero">
-         <div class="logo" aria-hidden="true">7</div>
-         <h1>Sette online</h1>
+         <!-- il 7 di picche e il 7 di cuori a ventaglio sul panno, come l'icona dell'app -->
+         <div class="fan" aria-hidden="true">
+            <span class="fc left"><PlayingCard :card="{ suit: 'S', value: '7' }" /></span>
+            <span class="fc right"><PlayingCard :card="{ suit: 'H', value: '7' }" /></span>
+         </div>
+         <h1><span class="wordmark">Sette</span> <span class="online">online</span></h1>
+         <p class="tagline">Il nostro gioco di prese, ognuno dal suo dispositivo.</p>
       </header>
 
       <section class="panel actions">
@@ -141,40 +147,74 @@ function join() {
 .home {
    flex: 1;
    width: 100%;
-   max-width: 440px;
+   max-width: 460px;
    margin: 0 auto;
-   padding: 24px 16px;
+   padding: 32px 16px 20px;
    display: flex;
    flex-direction: column;
-   gap: 24px;
+   gap: 28px;
 }
 
 .hero {
+   margin-top: auto;
    text-align: center;
    display: flex;
    flex-direction: column;
    align-items: center;
-   gap: 8px;
+   gap: 10px;
 }
 
-.hero p {
-   margin: 0;
-}
-
-.logo {
-   width: 72px;
-   height: 72px;
+/* le due carte a ventaglio su un disco di panno */
+.fan {
+   position: relative;
+   width: 168px;
+   height: 132px;
+   margin-bottom: 6px;
    border-radius: 50%;
-   display: grid;
-   place-items: center;
-   border: 3px solid var(--c-line-strong);
-   color: var(--c-accent);
-   font-size: 2.4rem;
-   font-weight: 700;
+   background: var(--felt);
+   box-shadow:
+      0 0 0 6px #3a2414,
+      0 0 0 7px #1a0f08,
+      0 18px 40px rgba(0, 0, 0, 0.55);
+}
+
+.fc {
+   --cw: 64px;
+   position: absolute;
+   left: 50%;
+   top: 50%;
+   width: var(--cw);
+   transform-origin: 50% 90%;
+   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+}
+
+.fc.left {
+   transform: translate(-78%, -54%) rotate(-12deg);
+}
+
+.fc.right {
+   transform: translate(-22%, -50%) rotate(10deg);
 }
 
 h1 {
-   font-size: 2.2rem;
+   margin: 0;
+   font-size: 2.6rem;
+   line-height: 1.05;
+}
+
+h1 .wordmark {
+   font-size: 1.15em;
+}
+
+.online {
+   font-weight: 600;
+   color: var(--c-text);
+}
+
+.tagline {
+   margin: 0;
+   color: var(--c-muted);
+   font-size: 0.98rem;
 }
 
 .actions {
@@ -188,7 +228,10 @@ h1 {
    align-items: center;
    gap: 12px;
    color: var(--c-faint);
-   font-size: 0.85rem;
+   font-size: 0.78rem;
+   font-weight: 700;
+   letter-spacing: 0.12em;
+   text-transform: uppercase;
 }
 
 .divider::before,
@@ -218,12 +261,16 @@ h1 {
    display: inline-flex;
    align-items: center;
    gap: 6px;
-   padding: 8px 4px;
+   padding: 8px 12px;
    min-height: 44px;
+   border-radius: 999px;
    color: var(--c-muted);
    font-size: 0.95rem;
    font-weight: 600;
    text-decoration: none;
+   transition:
+      color 0.15s,
+      background 0.15s;
 }
 
 @media (max-width: 420px) {
@@ -240,12 +287,12 @@ h1 {
 
 .tutorial-link:hover {
    color: var(--c-accent);
+   background: var(--c-surface);
 }
 
 .tutorial-link:focus-visible {
    outline: none;
    box-shadow: 0 0 0 4px var(--c-focus);
-   border-radius: 8px;
 }
 
 .create {
@@ -260,14 +307,22 @@ h1 {
 
 .join {
    display: grid;
-   grid-template-columns: 1fr auto;
+   grid-template-columns: minmax(0, 1fr) auto;
    align-items: end;
    gap: 10px;
 }
 
 .code-input {
+   min-width: 0;
+   width: 100%;
    text-transform: uppercase;
    letter-spacing: 0.2em;
    font-weight: 700;
+}
+
+.code-input::placeholder {
+   text-transform: none;
+   letter-spacing: 0.02em;
+   font-weight: 500;
 }
 </style>

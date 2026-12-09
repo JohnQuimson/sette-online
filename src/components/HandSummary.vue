@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { placeChanges } from '@shared/stats.js';
+import { seatColor, initialOf } from '@/lib/seats.js';
 
 // Riepilogo di fine mano: chi ha centrato la dichiarazione, i punti della mano, il totale e come è cambiata la
 // classifica. Si chiude da solo quando il dealer dà le carte, oppure con "Continua".
@@ -34,7 +35,9 @@ const rows = computed(() => {
 });
 
 const hits = computed(() => rows.value.filter((r) => r.exact).length);
-const title = computed(() => (finished.value ? 'Ultima mano conclusa' : `Mano ${hand.value.handIndex + 1} conclusa`));
+const title = computed(() =>
+   finished.value ? 'Ultimo turno concluso' : `Turno ${hand.value.handIndex + 1} di 14 concluso`,
+);
 const next = computed(() => (finished.value ? '' : `Poi dà le carte ${nameOf(props.view.dealer)}.`));
 
 const moveText = (r) => (r.delta > 0 ? `sale di ${r.delta}` : r.delta < 0 ? `scende di ${-r.delta}` : 'resta');
@@ -70,7 +73,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
                         <th scope="col" class="who">Giocatore</th>
                         <th scope="col">Dich.</th>
                         <th scope="col">Prese</th>
-                        <th scope="col">Mano</th>
+                        <th scope="col">Punti</th>
                         <th scope="col">Totale</th>
                      </tr>
                   </thead>
@@ -94,7 +97,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
                               <template v-else>–</template>
                            </span>
                         </td>
-                        <th scope="row" class="who">{{ r.name }}<span v-if="r.me" class="tag">tu</span></th>
+                        <th scope="row" class="who">
+                           <span class="rava" :style="{ background: seatColor(r.seat) }" aria-hidden="true">{{
+                              initialOf(r.name)
+                           }}</span>{{ r.name }}<span v-if="r.me" class="tag">tu</span>
+                        </th>
                         <td>{{ r.bid }}</td>
                         <td>
                            {{ r.taken }}
@@ -130,7 +137,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
    grid-template-columns: minmax(0, 1fr); /* la colonna non si allarga oltre lo schermo */
    place-items: center;
    padding: 12px;
-   background: rgba(8, 10, 14, 0.72);
+   background: rgba(6, 7, 10, 0.72);
+   backdrop-filter: blur(3px);
    animation: fade 0.2s ease-out;
 }
 
@@ -141,16 +149,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
    display: flex;
    flex-direction: column;
    gap: 10px;
-   padding: 18px 18px 14px;
-   border-radius: 22px;
-   background: var(--c-surface);
+   padding: 20px 20px 16px;
+   border-radius: 24px;
+   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface) 140px);
    border: 1px solid var(--c-line-strong);
-   box-shadow: var(--c-shadow);
+   box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 30px 80px rgba(0, 0, 0, 0.6);
 }
 
 header h2 {
    margin: 0;
-   font-size: 1.4rem;
+   font-size: 1.45rem;
+   font-weight: 800;
+   letter-spacing: -0.01em;
 }
 
 header p {
@@ -190,6 +202,19 @@ thead th {
    max-width: 11em;
    overflow: hidden;
    text-overflow: ellipsis;
+}
+
+.rava {
+   display: inline-grid;
+   place-items: center;
+   width: 24px;
+   height: 24px;
+   margin-right: 8px;
+   border-radius: 50%;
+   color: #121316;
+   font-size: 0.75rem;
+   font-weight: 800;
+   vertical-align: middle;
 }
 
 .pos {
@@ -242,6 +267,11 @@ tr.exact .pts {
 
 tr.me {
    background: var(--c-accent-bg);
+}
+
+tr.me th,
+tr.me td {
+   border-bottom-color: var(--c-accent-line);
 }
 
 .tag {

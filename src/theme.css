@@ -1,19 +1,31 @@
 /*
- * Tema "Sera" (stesso del segnapunti sette-game), solo scuro.
+ * Tema "Sera", solo scuro: sala da gioco di sera (panno verde, legno, carte da poker classiche).
+ * Interfaccia in Manrope, scritta "Sette" in Playfair Display, indici delle carte in Roboto Serif stretto.
  */
 
+/* Indici delle carte: solo i caratteri latini del Roboto Serif variabile (largo da 50% a 150%) */
+@font-face {
+   font-family: 'Card Index';
+   font-style: normal;
+   font-display: swap;
+   font-weight: 100 900;
+   font-stretch: 50% 150%;
+   src: url('../node_modules/@fontsource-variable/roboto-serif/files/roboto-serif-latin-wdth-normal.woff2')
+      format('woff2-variations');
+}
+
 :root {
-   --c-bg: #0f1115;
-   --c-surface: #1a1d24;
-   --c-inset: #1a1d24; /* riquadri dentro un pannello */
-   --c-surface-2: #1f232b;
-   --c-panel: #161920;
-   --c-line: #262a33;
-   --c-line-strong: #353a45;
-   --c-hover: #292e38;
-   --c-text: #f2f3f5;
-   --c-muted: #a3aab6;
-   --c-faint: #5c6370;
+   --c-bg: #0b0c0f;
+   --c-surface: #16181e;
+   --c-inset: #0f1014; /* riquadri dentro un pannello */
+   --c-surface-2: #1c1f26;
+   --c-panel: #121418;
+   --c-line: #23262e;
+   --c-line-strong: #2f333d;
+   --c-hover: #262a33;
+   --c-text: #eef0f4;
+   --c-muted: #a5abb8;
+   --c-faint: #6b7180;
    --c-strong-hover: #ffffff;
    --c-accent: #ff8a3d;
    --c-accent-hover: #ff9d5c;
@@ -27,7 +39,11 @@
    --c-success: #4fd18b;
    --c-success-bg: #13261b;
    --c-success-line: #1f4a30;
-   --c-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+   --c-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+   /* il tavolo */
+   --felt: radial-gradient(ellipse at 50% 42%, #2a7d57 0%, #1b5e40 50%, #0f3a28 100%);
+   --wood: linear-gradient(160deg, #6b4428 0%, #3d2414 45%, #2a180c 100%);
+   --font-display: 'Playfair Display', Georgia, serif;
    --c-focus: rgba(255, 138, 61, 0.35);
    color-scheme: dark;
 }
@@ -45,9 +61,12 @@ body {
 }
 
 body {
-   background: var(--c-bg);
+   background:
+      radial-gradient(1100px 700px at 30% -10%, rgba(42, 125, 87, 0.1), transparent 70%),
+      radial-gradient(900px 600px at 100% 110%, rgba(255, 138, 61, 0.06), transparent 65%), var(--c-bg);
+   background-attachment: fixed;
    color: var(--c-text);
-   font-family: 'Space Grotesk', system-ui, sans-serif;
+   font-family: 'Manrope', system-ui, sans-serif;
    line-height: 1.4;
    -webkit-font-smoothing: antialiased;
 }
@@ -74,8 +93,8 @@ h3 {
    min-height: 48px;
    padding: 0 20px;
    border-radius: 14px;
-   border: 1px solid var(--c-surface-2);
-   background: var(--c-surface-2);
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface);
    color: var(--c-text);
    font: inherit;
    font-weight: 600;
@@ -107,6 +126,7 @@ h3 {
    border-color: var(--c-accent);
    color: var(--c-accent-ink);
    font-weight: 700;
+   box-shadow: 0 8px 24px rgba(255, 138, 61, 0.22);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -190,8 +210,17 @@ h3 {
 
 .panel {
    background: var(--c-panel);
-   border-radius: 24px;
-   padding: 22px;
+   border: 1px solid var(--c-line);
+   border-radius: 28px;
+   padding: 24px;
+}
+
+/* La scritta "Sette" */
+.wordmark {
+   font-family: var(--font-display);
+   font-weight: 800;
+   color: var(--c-accent);
+   letter-spacing: 0.01em;
 }
 
 @media (prefers-reduced-motion: reduce) {

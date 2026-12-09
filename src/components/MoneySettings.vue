@@ -45,8 +45,8 @@ function save() {
 <template>
    <div class="money">
       <label class="check">
-         <input type="checkbox" :checked="on" @change="toggle($event.target.checked)" />
          <span>Partita a soldi</span>
+         <input type="checkbox" role="switch" :checked="on" @change="toggle($event.target.checked)" />
       </label>
       <template v-if="on">
          <div class="field stake-field">
@@ -94,16 +94,51 @@ function save() {
 .check {
    display: flex;
    align-items: center;
-   gap: 10px;
+   justify-content: space-between;
+   gap: 12px;
    min-height: 44px;
-   font-weight: 600;
+   font-size: 1.05rem;
+   font-weight: 700;
    cursor: pointer;
 }
 
+/* la casella disegnata come interruttore */
 .check input {
-   width: 22px;
-   height: 22px;
-   accent-color: var(--c-accent);
+   appearance: none;
+   position: relative;
+   flex-shrink: 0;
+   width: 52px;
+   height: 30px;
+   margin: 0;
+   border-radius: 999px;
+   background: var(--c-line-strong);
+   cursor: pointer;
+   transition: background-color 0.15s;
+}
+
+.check input::after {
+   content: '';
+   position: absolute;
+   left: 3px;
+   top: 3px;
+   width: 24px;
+   height: 24px;
+   border-radius: 50%;
+   background: #fff;
+   transition: translate 0.15s;
+}
+
+.check input:checked {
+   background: var(--c-accent);
+}
+
+.check input:checked::after {
+   translate: 22px 0;
+}
+
+.check input:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
 }
 
 .stake-field .input {

@@ -133,7 +133,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
    grid-template-columns: minmax(0, 1fr); /* la colonna non si allarga oltre lo schermo */
    place-items: center;
    padding: 12px;
-   background: rgba(8, 10, 14, 0.72);
+   background: rgba(6, 7, 10, 0.72);
+   backdrop-filter: blur(3px);
 }
 
 .dialog {
@@ -144,10 +145,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
    flex-direction: column;
    gap: 12px;
    padding: 20px;
-   border-radius: 22px;
-   background: var(--c-surface);
+   border-radius: 24px;
+   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface) 140px);
    border: 1px solid var(--c-line-strong);
-   box-shadow: var(--c-shadow);
+   box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 30px 80px rgba(0, 0, 0, 0.6);
 }
 
 h2,

@@ -1,8 +1,9 @@
 <script setup>
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
-import { SUIT_SYMBOLS } from '@shared/cards.js';
 import { sound } from '@/lib/sound.js';
 import PlayingCard from './PlayingCard.vue';
+import SuitIcon from './SuitIcon.vue';
+import { seatColor, initialOf } from '@/lib/seats.js';
 
 // Il tavolo visto dall'alto. Tu sei sempre in basso; gli altri seguono in senso antiorario, come si gioca.
 // Ogni posizione è in percentuale: il tavolo si adatta da 375px a 1200px.
@@ -191,7 +192,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
             <div v-if="view.trump" class="center">
                <div class="pile-card reveal" :style="{ '--delay': revealDelayMs + 'ms' }">
                   <PlayingCard :card="view.trump" />
-                  <span class="cap">briscola {{ SUIT_SYMBOLS[view.trump.suit] }}</span>
+                  <span class="cap">briscola <SuitIcon :suit="view.trump.suit" /></span>
                </div>
                <div class="pile-card">
                   <PlayingCard :count="view.deckCount" />
@@ -256,15 +257,20 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                      :title="isAddedBot(s.seat) ? 'Bot: gioca il computer' : 'Espulso: gioca il computer'"
                      >bot</span
                   >
-                  <span class="nm"
-                     ><span v-if="lastWinner === s.seat" class="star" title="Ha preso l'ultima presa">★ </span
-                     >{{ nameOf(s.seat) }}</span
-                  >
-                  <span
-                     class="st"
-                     :title="`Prese fatte / dichiarate: ${takenText(s.seat)} · Punti: ${view.totals[s.seat]}`"
-                  >
-                     <b>{{ takenText(s.seat) }}</b> · {{ view.totals[s.seat] }} pt
+                  <span class="ava" :style="{ background: seatColor(s.seat) }" aria-hidden="true">{{
+                     initialOf(nameOf(s.seat))
+                  }}</span>
+                  <span class="txt">
+                     <span class="nm"
+                        ><span v-if="lastWinner === s.seat" class="star" title="Ha preso l'ultima presa">★ </span
+                        >{{ nameOf(s.seat) }}</span
+                     >
+                     <span
+                        class="st"
+                        :title="`Prese fatte / dichiarate: ${takenText(s.seat)} · Punti: ${view.totals[s.seat]}`"
+                     >
+                        <b>{{ takenText(s.seat) }}</b> · {{ view.totals[s.seat] }} pt
+                     </span>
                   </span>
                   <i
                      v-if="view.turn === s.seat && !shown && timeFraction !== null"
@@ -404,15 +410,16 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    position: absolute;
    inset: 9% 6%;
    border-radius: 9999px;
-   background: radial-gradient(ellipse at 50% 42%, #23704a 0%, #1a5a3b 55%, #134430 100%);
-   border: var(--rail) solid #1c1210;
+   /* panno verde dentro, bordo in legno fuori */
+   border: var(--rail) solid transparent;
+   background:
+      var(--felt) padding-box,
+      var(--wood) border-box;
    box-shadow:
-      /* filo di legno all'esterno del bordo */
-      0 0 0 2px #6b4528,
-      0 0 0 4px #2a1a10,
-      0 12px 34px rgba(0, 0, 0, 0.55),
-      /* bordo imbottito che fa ombra sul panno */ inset 0 0 0 2px #3a2418,
-      inset 0 6px 22px rgba(0, 0, 0, 0.55);
+      0 0 0 1px #1a0f08,
+      0 24px 60px rgba(0, 0, 0, 0.6),
+      /* il bordo fa ombra sul panno */ inset 0 0 0 1px rgba(0, 0, 0, 0.5),
+      inset 0 0 50px rgba(0, 0, 0, 0.5);
 }
 
 /* il riflesso sul bordo imbottito */
@@ -422,7 +429,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    inset: calc(var(--rail) * -1);
    border-radius: inherit;
    border: var(--rail) solid transparent;
-   background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 45%) border-box;
+   background: linear-gradient(180deg, rgba(255, 220, 180, 0.18), rgba(255, 255, 255, 0) 45%) border-box;
    mask:
       linear-gradient(#000 0 0) padding-box exclude,
       linear-gradient(#000 0 0) border-box;
@@ -435,7 +442,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    position: absolute;
    inset: 13% 9%;
    border-radius: inherit;
-   border: 2px solid rgba(214, 236, 222, 0.16);
+   border: 1.5px solid rgba(255, 255, 255, 0.11);
    pointer-events: none;
 }
 
@@ -476,8 +483,11 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 }
 
 .cap {
-   font-size: 0.7rem;
-   color: #cfe3d6;
+   font-size: 0.68rem;
+   font-weight: 600;
+   letter-spacing: 0.08em;
+   text-transform: uppercase;
+   color: rgba(255, 255, 255, 0.62);
    white-space: nowrap;
 }
 
@@ -580,18 +590,64 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    position: relative;
    width: 100%;
    min-height: var(--chip-h);
-   padding: 6px 8px 8px;
+   padding: 6px 10px 8px 7px;
+   display: flex;
+   align-items: center;
+   gap: 9px;
+   border-radius: 16px;
+   background: rgba(14, 16, 20, 0.9);
+   border: 1px solid var(--c-line-strong);
+   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+   overflow: hidden;
+}
+
+/* l'iniziale nel cerchio colorato: il colore è del posto, uguale per tutti */
+.ava {
+   display: grid;
+   place-items: center;
+   flex-shrink: 0;
+   width: clamp(28px, 4cqw, 40px);
+   aspect-ratio: 1;
+   border-radius: 50%;
+   color: #121316;
+   font-weight: 800;
+   font-size: clamp(0.85rem, 1.6cqw, 1.05rem);
+}
+
+.txt {
    display: flex;
    flex-direction: column;
-   align-items: center;
-   justify-content: center;
+   min-width: 0;
    gap: 1px;
-   border-radius: 14px;
-   background: var(--c-surface);
-   border: 1px solid var(--c-line-strong);
-   box-shadow: var(--c-shadow);
-   text-align: center;
-   overflow: hidden;
+}
+
+/* tavolo piccolo: niente cerchio, nome e numeri centrati */
+@container (max-width: 640px) {
+   .ava {
+      display: none;
+   }
+
+   .chip {
+      justify-content: center;
+      padding: 5px 8px 7px;
+      text-align: center;
+   }
+
+   .txt {
+      align-items: center;
+   }
+
+   /* niente cerchio: l'etichetta "bot" va in alto a sinistra, lontana dai numeri */
+   .chip:has(.bot-tag) {
+      padding-top: 14px;
+   }
+
+   .chip .bot-tag {
+      top: 3px;
+      bottom: auto;
+      left: 5px;
+      right: auto;
+   }
 }
 
 .chip.me {
@@ -643,14 +699,18 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    color: var(--c-accent-ink);
 }
 
+.chip.last .ava {
+   box-shadow: 0 0 0 2px rgba(26, 18, 9, 0.5);
+}
+
 .star {
    font-size: 0.9em;
 }
 
 .bot-tag {
    position: absolute;
-   top: 4px;
-   right: 5px;
+   bottom: 8px;
+   right: 6px;
    padding: 0 6px;
    border-radius: 999px;
    background: var(--c-surface-2);
@@ -661,20 +721,22 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    text-transform: uppercase;
 }
 
+/* la fiche del dealer: bianca con il bordo tratteggiato rosso */
 .dealer {
    position: absolute;
-   top: 4px;
-   left: 5px;
-   width: 18px;
-   height: 18px;
+   top: 3px;
+   right: 4px;
+   width: 20px;
+   height: 20px;
    border-radius: 50%;
-   background: #fffdf9;
-   color: #1b1d22;
-   border: 1px solid #cbc4b8;
-   font-size: 0.65rem;
+   background: #f7f5ef;
+   color: #121316;
+   border: 2.5px dashed #c8102e;
+   font-size: 0.62rem;
    font-weight: 800;
    display: grid;
    place-items: center;
+   z-index: 1;
 }
 
 /* La dichiarazione appena fatta, in grande */

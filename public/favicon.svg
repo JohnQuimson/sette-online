@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+   <defs>
+      <radialGradient id="panno" cx="50%" cy="38%" r="70%">
+         <stop offset="0" stop-color="#2f8a60"/><stop offset="0.55" stop-color="#1b5e40"/><stop offset="1" stop-color="#0f3a28"/>
+      </radialGradient>
+      <radialGradient id="ombraBordo" cx="50%" cy="50%" r="72%">
+         <stop offset="0.6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.4"/>
+      </radialGradient>
+      <filter id="ombra" x="-30%" y="-30%" width="160%" height="160%">
+         <feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="#000" flood-opacity="0.45"/>
+      </filter>
+   </defs>
+   <rect width="100" height="100" rx="22" fill="url(#panno)"/><rect width="100" height="100" rx="22" fill="url(#ombraBordo)"/>
+   <rect x="6" y="6" width="88" height="88" rx="17" fill="none" stroke="#fff" stroke-opacity="0.13" stroke-width="0.8"/>
+   <g transform="translate(0 0) scale(1)">
+      
+   <g transform="rotate(-14 35 51.4)">
+      <rect x="14" y="22" width="42" height="58.8" rx="3.78" fill="#fff" filter="url(#ombra)"/>
+      <g fill="#111214">
+         <path d="M0.4 0H10V1.7L4.7 13H2.1L7.3 2.4H2.3L1.7 4.1H0.4Z" transform="translate(17.36 24.94) scale(0.8400000000000001)"/>
+         <path d="M50 4C62 24 96 40 96 63c0 13-10 22-22 22c-9 0-16-4-20-11c1 10 5 17 13 22H33c8-5 12-12 13-22c-4 7-11 11-20 11C14 85 4 76 4 63C4 40 38 24 50 4z" transform="translate(16.94 37.12) scale(0.0924)"/>
+         <path d="M50 4C62 24 96 40 96 63c0 13-10 22-22 22c-9 0-16-4-20-11c1 10 5 17 13 22H33c8-5 12-12 13-22c-4 7-11 11-20 11C14 85 4 76 4 63C4 40 38 24 50 4z" transform="translate(28.7 52.66) scale(0.231)"/>
+      </g>
+   </g>
+      
+   <g transform="rotate(9 63 43.4)">
+      <rect x="42" y="14" width="42" height="58.8" rx="3.78" fill="#fff" filter="url(#ombra)"/>
+      <g fill="#c8102e">
+         <path d="M0.4 0H10V1.7L4.7 13H2.1L7.3 2.4H2.3L1.7 4.1H0.4Z" transform="translate(45.36 16.94) scale(0.8400000000000001)"/>
+         <path d="M50 92C22 68 4 50 4 31C4 15 15 6 28 6c10 0 18 6 22 15c4-9 12-15 22-15c13 0 24 9 24 25c0 19-18 37-46 61z" transform="translate(44.94 29.119999999999997) scale(0.0924)"/>
+         <path d="M50 92C22 68 4 50 4 31C4 15 15 6 28 6c10 0 18 6 22 15c4-9 12-15 22-15c13 0 24 9 24 25c0 19-18 37-46 61z" transform="translate(56.699999999999996 44.66) scale(0.231)"/>
+      </g>
+   </g>
+   </g>
+</svg>

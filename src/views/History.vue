@@ -139,7 +139,9 @@ const count = computed(() => games.value.length);
 
 h1 {
    margin: 4px 0 0;
-   font-size: clamp(1.8rem, 6vw, 2.3rem);
+   font-size: clamp(1.8rem, 6vw, 2.4rem);
+   font-weight: 800;
+   letter-spacing: -0.015em;
 }
 
 .lead {
@@ -168,10 +170,11 @@ h1 {
 }
 
 .game {
-   padding: 16px;
-   border-radius: 20px;
-   background: var(--c-panel);
+   padding: 18px;
+   border-radius: 24px;
+   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface) 120px);
    border: 1px solid var(--c-line);
+   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .game-head {

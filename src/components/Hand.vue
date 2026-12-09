@@ -32,6 +32,15 @@ watch(
 
 const ordered = computed(() => order.value.map((id) => byId.value[id]).filter(Boolean));
 
+// Le carte un po' a ventaglio, come tenute in mano: ruotate verso l'esterno e più basse ai lati.
+// Usa `rotate` e `translate` (non `transform`), così il sollevamento e il trascinamento si sommano.
+function fanStyle(index) {
+   const n = ordered.value.length;
+   const t = index - (n - 1) / 2;
+   const step = Math.min(3, 12 / Math.max(1, n));
+   return { rotate: `${(t * step).toFixed(2)}deg`, translate: `0 ${(t * t * 0.8).toFixed(1)}px` };
+}
+
 // "Ordina carte": per seme, dalla più bassa alla più alta, alternando semi neri e rossi
 const sortHandNow = () => (order.value = sortHand(props.cards).map(idOf));
 
@@ -102,12 +111,12 @@ function key(event, card) {
       <button v-if="cards.length > 1" type="button" class="sort-btn" @click="sortHandNow">Ordina carte</button>
       <div class="hand" :style="{ '--n': ordered.length }" role="group" aria-label="Le tue carte">
          <div
-            v-for="c in ordered"
+            v-for="(c, i) in ordered"
             :key="idOf(c)"
             :ref="(el) => (els[idOf(c)] = el)"
             class="slot"
             :class="{ ready: enabled && isPlayable(c), dragging: dragId === idOf(c) }"
-            :style="dragId === idOf(c) ? { transform: `translateX(${dragDx}px)` } : null"
+            :style="dragId === idOf(c) ? { transform: `translateX(${dragDx}px)` } : fanStyle(i)"
             :tabindex="enabled && isPlayable(c) ? 0 : -1"
             role="button"
             :aria-disabled="!(enabled && isPlayable(c))"
@@ -141,6 +150,7 @@ function key(event, card) {
    justify-content: center;
    gap: var(--gap);
    padding-top: 14px; /* spazio per il sollevamento della carta */
+   padding-bottom: 12px; /* e per il ventaglio: le carte ai lati scendono un po' */
 }
 
 .sort-btn {
@@ -148,10 +158,10 @@ function key(event, card) {
    top: -6px;
    right: 0;
    z-index: 6;
-   padding: 3px 10px;
+   padding: 5px 12px;
    border-radius: 999px;
    border: 1px solid var(--c-line-strong);
-   background: var(--c-surface-2);
+   background: var(--c-surface);
    color: var(--c-muted);
    font: inherit;
    font-size: 0.75rem;
@@ -172,7 +182,11 @@ function key(event, card) {
    touch-action: pan-y; /* lo scorrimento verticale resta della pagina, quello orizzontale è nostro */
    cursor: default;
    border-radius: 10px;
-   transition: transform 0.15s ease;
+   transform-origin: 50% 120%;
+   transition:
+      transform 0.15s ease,
+      rotate 0.2s ease,
+      translate 0.2s ease;
 }
 
 .slot.ready {
@@ -185,8 +199,11 @@ function key(event, card) {
    outline: none;
 }
 
+/* le carte che puoi giocare hanno un filo arancione */
 .slot.ready :deep(.card) {
-   border-color: var(--c-accent);
+   box-shadow:
+      0 0 0 2px var(--c-accent),
+      0 6px 16px rgba(0, 0, 0, 0.45);
 }
 
 .slot.dragging {

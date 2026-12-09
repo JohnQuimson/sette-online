@@ -2,6 +2,7 @@
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { seatStats, cumulative, moneyWinners } from '@shared/stats.js';
 import { formatMoney } from '@/lib/money.js';
+import { seatColor, initialOf } from '@/lib/seats.js';
 
 // Risultato di fine partita: podio, classifica con le statistiche e l'andamento dei punti mano
 // per mano. Tutto si calcola dallo storico che il server ha già mandato (view.history).
@@ -42,7 +43,7 @@ const title = computed(() => {
 const subtitle = computed(() =>
    winners.value.length > 1
       ? winners.value.map((w) => nameOf(w.seat)).join(' e ') + ` a pari merito con ${winners.value[0].points} punti`
-      : `${winners.value[0].points} punti dopo ${props.view.history.length} mani`,
+      : `${winners.value[0].points} punti dopo ${props.view.history.length} turni`,
 );
 
 // Podio: i primi tre, con il primo al centro. In caso di pari merito l'altezza segue la posizione.
@@ -135,7 +136,7 @@ onBeforeUnmount(() => {
    narrowQuery.removeEventListener('change', onNarrow);
 });
 
-const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} (mano ${best.handIndex + 1})` : '–');
+const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} (turno ${best.handIndex + 1})` : '–');
 </script>
 
 <template>
@@ -153,6 +154,9 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
             <!-- Podio -->
             <ol class="podium" aria-label="Podio">
                <li v-for="r in podium" :key="r.seat" :class="['step', 'p' + r.place, { me: r.seat === me }]">
+                  <span class="pava" :style="{ background: seatColor(r.seat) }" aria-hidden="true">{{
+                     initialOf(nameOf(r.seat))
+                  }}</span>
                   <span class="pname">{{ nameOf(r.seat) }}</span>
                   <span class="ppts">{{ r.points }}</span>
                   <span class="block"
@@ -173,8 +177,8 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
                            <th scope="col">Punti</th>
                            <th scope="col" title="Dichiarazioni centrate">Centrate</th>
                            <th scope="col">Prese</th>
-                           <th scope="col" class="extra">Mano migliore</th>
-                           <th scope="col" class="extra">Mano peggiore</th>
+                           <th scope="col" class="extra">Turno migliore</th>
+                           <th scope="col" class="extra">Turno peggiore</th>
                         </tr>
                      </thead>
                      <tbody>
@@ -199,7 +203,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
             <section class="block-section" aria-labelledby="chart-title">
                <h3 id="chart-title">Andamento dei punti</h3>
                <p class="muted hint">
-                  Punti totali dopo ogni mano. Passa il dito o il mouse sul grafico per i dettagli.
+                  Punti totali dopo ogni turno. Passa il dito o il mouse sul grafico per i dettagli.
                </p>
 
                <div class="chart" @pointerleave="hover = null">
@@ -227,7 +231,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
                         </text>
                      </g>
                      <text class="axis-title" :x="(margin.l + W - margin.r) / 2" :y="H - 6" text-anchor="middle">
-                        Mano
+                        Turno
                      </text>
 
                      <!-- linee: la tua più spessa -->
@@ -282,7 +286,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
                      :style="{ left: tooltip.left + '%' }"
                      aria-hidden="true"
                   >
-                     <p class="tip-title">{{ tooltip.k === 0 ? 'Partenza' : `Dopo la mano ${tooltip.k}` }}</p>
+                     <p class="tip-title">{{ tooltip.k === 0 ? 'Partenza' : `Dopo il turno ${tooltip.k}` }}</p>
                      <p v-for="r in tooltip.rows" :key="r.seat" class="tip-row">
                         <span class="swatch" :style="{ background: colorOf(r.seat) }"></span>
                         <span class="tip-name" :class="{ me: r.seat === me }">{{ nameOf(r.seat) }}</span>
@@ -324,7 +328,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    inset: 0;
    z-index: 2000;
    overflow-y: auto;
-   background: var(--c-bg);
+   background: radial-gradient(900px 420px at 50% -120px, rgba(255, 138, 61, 0.16), transparent 70%), var(--c-bg);
    padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
    animation: fade 0.3s ease-out;
 }
@@ -343,7 +347,10 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
 
 .head h2 {
    margin: 0;
-   font-size: clamp(1.8rem, 5vw, 2.6rem);
+   font-family: var(--font-display);
+   font-weight: 800;
+   font-size: clamp(2rem, 5.5vw, 3rem);
+   letter-spacing: 0.005em;
 }
 
 .head h2.won {
@@ -377,6 +384,29 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    text-align: center;
 }
 
+.pava {
+   display: grid;
+   place-items: center;
+   width: 44px;
+   height: 44px;
+   margin-bottom: 4px;
+   border-radius: 50%;
+   color: #121316;
+   font-size: 1.15rem;
+   font-weight: 800;
+   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+
+.p1 .pava {
+   width: 56px;
+   height: 56px;
+   font-size: 1.4rem;
+   box-shadow:
+      0 0 0 3px var(--c-bg),
+      0 0 0 5px var(--c-accent),
+      0 8px 24px rgba(255, 138, 61, 0.35);
+}
+
 .pname {
    max-width: 100%;
    overflow: hidden;
@@ -386,7 +416,30 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    font-size: 1.1rem;
 }
 
-.step.me .pname {
+.step.me .pava {
+   display: grid;
+   place-items: center;
+   width: 44px;
+   height: 44px;
+   margin-bottom: 4px;
+   border-radius: 50%;
+   color: #121316;
+   font-size: 1.15rem;
+   font-weight: 800;
+   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+
+.p1 .pava {
+   width: 56px;
+   height: 56px;
+   font-size: 1.4rem;
+   box-shadow:
+      0 0 0 3px var(--c-bg),
+      0 0 0 5px var(--c-accent),
+      0 8px 24px rgba(255, 138, 61, 0.35);
+}
+
+.pname {
    color: var(--c-accent);
 }
 
@@ -401,15 +454,16 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    display: grid;
    place-items: start center;
    padding-top: 10px;
-   border-radius: 14px 14px 0 0;
-   background: var(--c-surface-2);
+   border-radius: 16px 16px 0 0;
+   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface));
    border: 1px solid var(--c-line-strong);
    border-bottom: 0;
+   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .p1 .block {
    height: 130px;
-   background: var(--c-accent-bg);
+   background: linear-gradient(180deg, rgba(255, 138, 61, 0.28), rgba(255, 138, 61, 0.06));
    border-color: var(--c-accent-line);
 }
 
@@ -433,9 +487,20 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
 
 /* ---------- Sezioni ---------- */
 
+.block-section {
+   padding: 18px 18px 16px;
+   border-radius: 24px;
+   background: var(--c-surface);
+   border: 1px solid var(--c-line);
+}
+
 .block-section h3 {
-   margin: 0 0 8px;
-   font-size: 1.15rem;
+   margin: 0 0 10px;
+   font-size: 0.78rem;
+   font-weight: 700;
+   letter-spacing: 0.12em;
+   text-transform: uppercase;
+   color: var(--c-muted);
 }
 
 .hint {
@@ -491,6 +556,11 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    background: var(--c-accent-bg);
 }
 
+.rank tbody tr:last-child th,
+.rank tbody tr:last-child td {
+   border-bottom: 0;
+}
+
 .swatch {
    display: inline-block;
    width: 10px;
@@ -512,7 +582,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
 .chart {
    position: relative;
    border-radius: 16px;
-   background: var(--c-surface);
+   background: var(--c-inset);
    border: 1px solid var(--c-line);
    padding: 8px 6px 4px;
 }
@@ -543,7 +613,7 @@ svg {
 }
 
 .end {
-   stroke: var(--c-surface);
+   stroke: var(--c-inset);
    stroke-width: 2px;
 }
 
@@ -650,6 +720,11 @@ svg {
 
 /* telefono in verticale: la tabella tiene solo l'essenziale */
 @media (max-width: 600px) {
+   .block-section {
+      padding: 14px 10px 12px;
+      border-radius: 18px;
+   }
+
    .rank .extra {
       display: none;
    }

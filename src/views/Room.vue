@@ -7,6 +7,7 @@ import { formatMoney } from '@/lib/money.js';
 import Game from '@/components/Game.vue';
 import TimerSelect from '@/components/TimerSelect.vue';
 import MoneySettings from '@/components/MoneySettings.vue';
+import { seatColor, initialOf } from '@/lib/seats.js';
 import JoinForm from '@/components/JoinForm.vue';
 import { connectRoom } from '@/lib/room.js';
 import { getSavedName, saveName, isProfile, logout } from '@/lib/identity.js';
@@ -56,6 +57,16 @@ const me = computed(() => players.value.find((p) => p.seat === mySeat.value) ?? 
 // chi non ha ancora toccato "Pronto" (l'host non conta: avviando ha già deciso)
 const notReady = computed(() => players.value.filter((p) => !p.ready && !p.host));
 const pot = computed(() => stake.value * players.value.length);
+// la riga sotto il nome: "Tu · crea la partita", "Bot", "Offline"…
+function roleText(p) {
+   const parts = [];
+   if (p.seat === mySeat.value) parts.push('tu');
+   if (p.host) parts.push('crea la partita');
+   if (p.addedBot) parts.push('bot, gioca il computer');
+   if (!p.online && !p.bot) parts.push('offline');
+   const text = parts.join(' · ') || 'online';
+   return text[0].toUpperCase() + text.slice(1);
+}
 
 function handleMessage(msg) {
    if (msg.type === S.WELCOME) {
@@ -162,7 +173,9 @@ async function startRename() {
    newName.value = myName.value;
    renaming.value = true;
    await nextTick();
-   renameField.value?.select();
+   // il campo sta nella riga del proprio posto (dentro un v-for, quindi Vue dà una lista)
+   const field = Array.isArray(renameField.value) ? renameField.value[0] : renameField.value;
+   field?.select();
 }
 function confirmRename() {
    const name = cleanName(newName.value);
@@ -234,9 +247,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-   <main class="room" :class="{ wide: game }">
+   <main class="room" :class="{ wide: game, roomy: joined && !game && !kicked && !notFound }">
       <header v-if="!game" class="page-head">
          <div>
+            <router-link to="/" class="wordmark home-link" aria-label="Torna all'inizio">Sette</router-link>
             <p class="muted eyebrow">Stanza</p>
             <h1 class="code">{{ code }}</h1>
          </div>
@@ -246,7 +260,18 @@ onBeforeUnmount(() => {
          </p>
          <!-- Solo chi ha creato la stanza invita gli amici -->
          <div v-if="joined && isHost && !game" class="invites">
-            <button type="button" class="btn" @click="share">{{ copied ? 'Link copiato!' : 'Invita amici' }}</button>
+            <button type="button" class="btn invite-btn" @click="share">
+               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                     d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2"
+                     stroke-linecap="round"
+                  />
+               </svg>
+               {{ copied ? 'Link copiato!' : 'Invita amici' }}
+            </button>
             <button type="button" class="link small" @click="copySpectatorLink">Link per chi vuole guardare</button>
          </div>
       </header>
@@ -310,142 +335,176 @@ onBeforeUnmount(() => {
             @reveal="showCards"
          />
 
-         <section v-else class="panel" aria-labelledby="players-title">
-            <p v-if="notice" class="notice" role="status">{{ notice }}</p>
+         <div v-else class="lobby">
+            <section class="panel players-panel" aria-labelledby="players-title">
+               <p v-if="notice" class="notice" role="status">{{ notice }}</p>
 
-            <div class="panel-head">
-               <h2 id="players-title">Giocatori</h2>
-               <span class="muted">{{ onlineCount }} online · {{ players.length }}/{{ MAX_PLAYERS }}</span>
-            </div>
+               <div class="panel-head">
+                  <h2 id="players-title">Giocatori</h2>
+                  <span class="muted">{{ onlineCount }} online · {{ players.length }} su {{ MAX_PLAYERS }}</span>
+               </div>
 
-            <ol class="seats">
-               <li v-for="p in players" :key="p.seat" class="seat" :class="{ me: p.seat === mySeat }">
-                  <span class="dot" :class="{ on: p.online }" :title="p.online ? 'Online' : 'Offline'"></span>
-                  <span class="seat-name">{{ p.name }}</span>
-                  <span v-if="p.seat === mySeat" class="tag">tu</span>
-                  <span v-if="p.host" class="tag host">crea la partita</span>
-                  <span v-if="p.addedBot" class="tag bot" title="Gioca il computer">bot</span>
-                  <span v-if="p.ready && !p.bot" class="tag ready">✓ pronto</span>
-
-                  <!-- Un bot si toglie con un tocco (si può sempre rimettere) -->
-                  <button v-if="isHost && p.addedBot" type="button" class="link kick" @click="kickPlayer(p.seat)">
-                     Togli<span class="sr-only"> {{ p.name }}</span>
-                  </button>
-                  <!-- Solo l'host può espellere: prima si chiede conferma -->
-                  <template v-else-if="isHost && !p.host">
-                     <span v-if="confirmKick === p.seat" class="kick-confirm">
-                        <button type="button" class="link danger" @click="kickPlayer(p.seat)">Sì, espelli</button>
-                        <button type="button" class="link" @click="confirmKick = null">No</button>
-                     </span>
-                     <button v-else type="button" class="link kick" @click="confirmKick = p.seat">
-                        Espelli<span class="sr-only"> {{ p.name }}</span>
-                     </button>
-                  </template>
-               </li>
-               <li v-for="n in emptySeats" :key="'empty' + n" class="seat empty">
-                  <span class="dot"></span>
-                  <span class="seat-name">posto libero</span>
-                  <!-- l'host può riempire un posto con un bot -->
-                  <button v-if="isHost && n === 1" type="button" class="link kick add-bot" @click="addBot">
-                     Aggiungi bot
-                  </button>
-               </li>
-            </ol>
-
-            <!-- Chi sta guardando -->
-            <div v-if="spectators.length" class="watchers">
-               <p class="muted watchers-title">A guardare ({{ spectators.length }})</p>
-               <ul>
-                  <li v-for="w in spectators" :key="w.id">
-                     <span>{{ w.name }}</span>
-                     <template v-if="isHost">
-                        <span v-if="confirmKick === 's' + w.id" class="kick-confirm">
-                           <button type="button" class="link danger" @click="kickPlayer({ spectator: w.id })">
-                              Sì, espelli
+               <ol class="seats">
+                  <li v-for="p in players" :key="p.seat" class="seat" :class="{ me: p.seat === mySeat }">
+                     <span class="ava" :style="{ background: seatColor(p.seat) }" aria-hidden="true"
+                        >{{ initialOf(p.name) }}<span class="dot" :class="{ on: p.online }"></span
+                     ></span>
+                     <span class="who">
+                        <!-- Il proprio nome si cambia qui, finché si aspetta; a partita iniziata no -->
+                        <form v-if="p.seat === mySeat && renaming" class="rename-form" @submit.prevent="confirmRename">
+                           <label for="new-name" class="sr-only">Il tuo nome</label>
+                           <input
+                              id="new-name"
+                              ref="renameField"
+                              v-model="newName"
+                              class="input"
+                              maxlength="20"
+                              autocomplete="off"
+                              placeholder="Il tuo nome"
+                           />
+                           <button type="submit" class="btn" :disabled="!newName.trim()">Salva</button>
+                           <button type="button" class="link" @click="renaming = false">Annulla</button>
+                        </form>
+                        <span v-else class="name-row">
+                           <span class="seat-name">{{ p.name }}</span>
+                           <button v-if="p.seat === mySeat" type="button" class="link small" @click="startRename">
+                              Cambia nome
                            </button>
+                        </span>
+                        <span class="role">{{ roleText(p) }}</span>
+                     </span>
+                     <span v-if="p.ready && !p.bot" class="pill ready">Pronto</span>
+                     <span v-else-if="!p.bot" class="pill wait">Non ancora</span>
+
+                     <!-- Un bot si toglie con un tocco (si può sempre rimettere) -->
+                     <button v-if="isHost && p.addedBot" type="button" class="link kick" @click="kickPlayer(p.seat)">
+                        Togli<span class="sr-only"> {{ p.name }}</span>
+                     </button>
+                     <!-- Solo l'host può espellere: prima si chiede conferma -->
+                     <template v-else-if="isHost && !p.host">
+                        <span v-if="confirmKick === p.seat" class="kick-confirm">
+                           <button type="button" class="link danger" @click="kickPlayer(p.seat)">Sì, espelli</button>
                            <button type="button" class="link" @click="confirmKick = null">No</button>
                         </span>
-                        <button v-else type="button" class="link kick" @click="confirmKick = 's' + w.id">
-                           Espelli<span class="sr-only"> {{ w.name }}</span>
+                        <button v-else type="button" class="link kick" @click="confirmKick = p.seat">
+                           Espelli<span class="sr-only"> {{ p.name }}</span>
                         </button>
                      </template>
                   </li>
-               </ul>
-            </div>
+                  <li v-for="n in emptySeats" :key="'empty' + n" class="seat empty">
+                     <span class="ava free" aria-hidden="true">+</span>
+                     <span class="seat-name">Posto libero</span>
+                     <!-- l'host può riempire un posto con un bot -->
+                     <button v-if="isHost && n === 1" type="button" class="link kick add-bot" @click="addBot">
+                        Aggiungi bot
+                     </button>
+                  </li>
+               </ol>
 
-            <!-- Il proprio nome si cambia finché si aspetta; a partita iniziata no -->
-            <div class="rename">
-               <form v-if="renaming" class="rename-form" @submit.prevent="confirmRename">
-                  <label for="new-name" class="sr-only">Il tuo nome</label>
-                  <input
-                     id="new-name"
-                     ref="renameField"
-                     v-model="newName"
-                     class="input"
-                     maxlength="20"
-                     autocomplete="off"
-                     placeholder="Il tuo nome"
-                  />
-                  <button type="submit" class="btn" :disabled="!newName.trim()">Salva</button>
-                  <button type="button" class="link" @click="renaming = false">Annulla</button>
-               </form>
-               <button v-else type="button" class="link" @click="startRename">Cambia nome</button>
-            </div>
+               <!-- Chi sta guardando -->
+               <div v-if="spectators.length" class="watchers">
+                  <p class="muted watchers-title">A guardare ({{ spectators.length }})</p>
+                  <ul>
+                     <li v-for="w in spectators" :key="w.id">
+                        <span>{{ w.name }}</span>
+                        <template v-if="isHost">
+                           <span v-if="confirmKick === 's' + w.id" class="kick-confirm">
+                              <button type="button" class="link danger" @click="kickPlayer({ spectator: w.id })">
+                                 Sì, espelli
+                              </button>
+                              <button type="button" class="link" @click="confirmKick = null">No</button>
+                           </span>
+                           <button v-else type="button" class="link kick" @click="confirmKick = 's' + w.id">
+                              Espelli<span class="sr-only"> {{ w.name }}</span>
+                           </button>
+                        </template>
+                     </li>
+                  </ul>
+               </div>
+
+               <template v-if="spectator">
+                  <p class="hint muted">
+                     Stai guardando: non vedrai le carte di nessuno. La partita inizia quando
+                     {{ players[0]?.name }} la avvia.
+                  </p>
+                  <div class="spectator-links">
+                     <button v-if="players.length < MAX_PLAYERS" type="button" class="link" @click="becomePlayer">
+                        Voglio giocare
+                     </button>
+                     <form v-if="renaming" class="rename-form" @submit.prevent="confirmRename">
+                        <label for="new-name-s" class="sr-only">Il tuo nome</label>
+                        <input
+                           id="new-name-s"
+                           ref="renameField"
+                           v-model="newName"
+                           class="input"
+                           maxlength="20"
+                           autocomplete="off"
+                           placeholder="Il tuo nome"
+                        />
+                        <button type="submit" class="btn" :disabled="!newName.trim()">Salva</button>
+                        <button type="button" class="link" @click="renaming = false">Annulla</button>
+                     </form>
+                     <button v-else type="button" class="link" @click="startRename">Cambia nome</button>
+                  </div>
+               </template>
+
+               <!-- Pronto: un tocco per dirlo, un tocco per ritirarlo -->
+               <div v-if="!spectator && me" class="start-area">
+                  <div class="start-row">
+                     <button
+                        type="button"
+                        class="btn btn-lg ready-btn"
+                        :class="{ 'btn-primary': !me.ready && !isHost, on: me.ready }"
+                        :aria-pressed="me.ready"
+                        @click="setReady(!me.ready)"
+                     >
+                        {{ me.ready ? '✓ Sei pronto' : 'Pronto' }}
+                     </button>
+                     <button
+                        v-if="isHost && missing === 0"
+                        type="button"
+                        class="btn btn-primary btn-lg start-btn"
+                        @click="startGame"
+                     >
+                        Avvia la partita
+                     </button>
+                  </div>
+                  <p class="hint muted">
+                     <template v-if="missing > 0">
+                        Servono almeno {{ MIN_PLAYERS }} giocatori: ne mancano {{ missing }}.
+                        <template v-if="isHost">Se non arriva nessuno, aggiungi dei bot.</template>
+                     </template>
+                     <template v-else-if="me.ready">Tocca di nuovo se non sei più pronto.</template>
+                     <template v-else>Quando sono tutti pronti, la partita parte da sola.</template>
+                  </p>
+               </div>
+            </section>
 
             <!-- Impostazioni: le decide l'host, gli altri le vedono prima di dire "Pronto" -->
-            <div class="settings">
-               <h3 class="settings-title">Impostazioni</h3>
+            <section class="panel settings" aria-labelledby="settings-title">
+               <h2 id="settings-title">Impostazioni</h2>
                <TimerSelect v-if="isHost" :model-value="turnSeconds" @update:model-value="setTurnSeconds" />
                <p v-else class="muted">
                   Tempo per ogni mossa: {{ turnSeconds ? turnSeconds + ' secondi' : 'nessun limite' }}
                </p>
 
-               <MoneySettings
-                  v-if="isHost"
-                  :stake="stake"
-                  :paid-places="paidPlaces"
-                  :player-count="players.length"
-                  @stake="setStake"
-                  @paid-places="setPaidPlaces"
-               />
+               <div v-if="isHost" class="money-box">
+                  <MoneySettings
+                     :stake="stake"
+                     :paid-places="paidPlaces"
+                     :player-count="players.length"
+                     @stake="setStake"
+                     @paid-places="setPaidPlaces"
+                  />
+               </div>
                <p v-else-if="stake > 0" class="money-line">
                   Partita a soldi: <b>{{ formatMoney(stake) }}</b> a testa, in tutto {{ formatMoney(pot) }}.
                   {{ paidPlaces === 2 ? 'Vincono primo e secondo.' : 'Vince solo il primo.' }}
                </p>
-            </div>
-
-            <p v-if="spectator" class="hint muted">
-               Stai guardando: non vedrai le carte di nessuno. La partita inizia quando {{ players[0]?.name }} la avvia.
-            </p>
-            <button v-if="spectator && players.length < MAX_PLAYERS" type="button" class="link" @click="becomePlayer">
-               Voglio giocare
-            </button>
-
-            <p v-else-if="!spectator" class="hint muted">
-               <template v-if="missing > 0">
-                  Servono almeno {{ MIN_PLAYERS }} giocatori: ne mancano {{ missing }}.
-                  <template v-if="isHost">Se non arriva nessuno, aggiungi dei bot.</template>
-               </template>
-               <template v-else>Quando sono tutti pronti, la partita parte da sola.</template>
-            </p>
-
-            <!-- Pronto: un tocco per dirlo, un tocco per ritirarlo -->
-            <div v-if="!spectator && me" class="start-row">
-               <button
-                  type="button"
-                  class="btn btn-lg ready-btn"
-                  :class="{ 'btn-primary': !me.ready && !isHost, on: me.ready }"
-                  :aria-pressed="me.ready"
-                  @click="setReady(!me.ready)"
-               >
-                  {{ me.ready ? '✓ Sei pronto' : 'Pronto' }}
-               </button>
-               <button v-if="isHost && missing === 0" type="button" class="btn btn-primary btn-lg" @click="startGame">
-                  Avvia la partita
-               </button>
-            </div>
-            <p v-if="me?.ready" class="muted small-hint">Tocca di nuovo se non sei più pronto.</p>
-         </section>
+               <p v-else class="muted">Non si gioca a soldi.</p>
+            </section>
+         </div>
       </template>
 
       <!-- L'host avvia ma qualcuno non ha detto "Pronto" -->
@@ -493,8 +552,30 @@ onBeforeUnmount(() => {
    gap: 0;
 }
 
-.rename {
-   margin-top: 6px;
+/* sala d'attesa: più larga, giocatori a sinistra e impostazioni a destra */
+.room.roomy {
+   max-width: 1160px;
+   padding: 28px 20px;
+   gap: 22px;
+}
+
+.lobby {
+   display: grid;
+   grid-template-columns: minmax(0, 1fr) minmax(300px, 400px);
+   align-items: start;
+   gap: 22px;
+}
+
+@media (max-width: 899px) {
+   .lobby {
+      grid-template-columns: minmax(0, 1fr);
+   }
+}
+
+.players-panel {
+   display: flex;
+   flex-direction: column;
+   gap: 16px;
 }
 
 .rename-form {
@@ -506,7 +587,15 @@ onBeforeUnmount(() => {
 
 .rename-form .input {
    flex: 1;
-   min-width: 160px;
+   min-width: 140px;
+   min-height: 44px;
+}
+
+.spectator-links {
+   display: flex;
+   flex-wrap: wrap;
+   gap: 8px 18px;
+   align-items: center;
 }
 
 .invites {
@@ -516,12 +605,23 @@ onBeforeUnmount(() => {
    gap: 2px;
 }
 
+.invite-btn svg {
+   color: var(--c-accent);
+}
+
+.home-link {
+   display: inline-block;
+   margin-bottom: 10px;
+   font-size: 1.5rem;
+   text-decoration: none;
+}
+
 .link.small {
    font-size: 0.8rem;
 }
 
 .watchers {
-   margin-top: 14px;
+   margin-top: 2px;
 }
 
 .watchers-title {
@@ -605,22 +705,25 @@ onBeforeUnmount(() => {
 }
 
 .settings {
-   margin-top: 16px;
-   padding-top: 14px;
-   border-top: 1px solid var(--c-line);
    display: flex;
    flex-direction: column;
-   gap: 12px;
+   gap: 18px;
+}
+
+.settings h2 {
+   font-size: 1.3rem;
 }
 
 .settings p {
    margin: 0;
 }
 
-.settings-title {
-   margin: 0;
-   font-size: 1rem;
-   color: var(--c-muted);
+/* la partita a soldi in un riquadro a parte */
+.money-box {
+   padding: 16px;
+   border-radius: 20px;
+   background: #17120e;
+   border: 1px solid #4a3020;
 }
 
 .money-line {
@@ -635,24 +738,36 @@ onBeforeUnmount(() => {
    color: var(--c-text);
 }
 
+.start-area {
+   margin-top: 6px;
+   padding-top: 18px;
+   border-top: 1px solid var(--c-line);
+   display: flex;
+   flex-direction: column;
+   gap: 10px;
+}
+
+.start-area .hint {
+   margin: 0;
+   font-size: 0.9rem;
+}
+
 .start-row {
    display: flex;
-   gap: 10px;
-   margin-top: 14px;
+   gap: 12px;
 }
 
 .start-row .btn {
    flex: 1;
 }
 
+.start-row .start-btn {
+   flex: 2;
+}
+
 .ready-btn.on {
    background: var(--c-success-bg);
    border-color: var(--c-success-line);
-   color: var(--c-success);
-}
-
-.tag.ready {
-   background: var(--c-success-bg);
    color: var(--c-success);
 }
 
@@ -669,10 +784,12 @@ onBeforeUnmount(() => {
 .confirm {
    width: min(100%, 440px);
    padding: 24px;
-   border-radius: 22px;
-   background: var(--c-panel);
+   border-radius: 24px;
+   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface) 140px);
    border: 1px solid var(--c-accent-line);
-   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+   box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 30px 80px rgba(0, 0, 0, 0.6);
 }
 
 .confirm h2 {
@@ -697,13 +814,20 @@ onBeforeUnmount(() => {
    gap: 12px;
 }
 
-.eyebrow {
-   margin: 0 0 2px;
+.code {
+   font-family: var(--font-display);
+   font-weight: 800;
+   font-size: clamp(2.6rem, 8vw, 4.2rem);
+   line-height: 1;
+   letter-spacing: 0.12em;
 }
 
-.code {
-   font-size: 2.4rem;
-   letter-spacing: 0.15em;
+.eyebrow {
+   margin: 0 0 6px;
+   font-size: 0.78rem;
+   font-weight: 700;
+   letter-spacing: 0.14em;
+   text-transform: uppercase;
 }
 
 .name-form {
@@ -744,41 +868,104 @@ onBeforeUnmount(() => {
 }
 
 .panel-head h2 {
-   font-size: 1.2rem;
+   font-size: 1.3rem;
 }
 
 .seats {
    list-style: none;
    margin: 0;
    padding: 0;
-   display: flex;
-   flex-direction: column;
-   gap: 6px;
+   display: grid;
+   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+   gap: 10px;
 }
 
 .seat {
    display: flex;
    align-items: center;
-   gap: 10px;
-   min-height: 52px;
-   padding: 0 14px;
-   border-radius: 14px;
-   background: var(--c-inset);
+   flex-wrap: wrap;
+   gap: 12px;
+   min-height: 68px;
+   padding: 10px 14px;
+   border-radius: 18px;
+   background: var(--c-surface);
+   border: 1px solid var(--c-line);
 }
 
 .seat.me {
-   box-shadow: inset 0 0 0 1px var(--c-accent-line);
+   background: #1d1510;
+   border-color: var(--c-accent-line);
 }
 
 .seat.empty {
    background: transparent;
-   border: 1px dashed var(--c-line);
+   border: 1.5px dashed var(--c-line-strong);
    color: var(--c-faint);
 }
 
-.seat-name {
+/* l'iniziale nel cerchio del colore del posto, con il pallino online */
+.ava {
+   position: relative;
+   display: grid;
+   place-items: center;
+   flex-shrink: 0;
+   width: 44px;
+   height: 44px;
+   border-radius: 50%;
+   color: #121316;
    font-size: 1.1rem;
-   font-weight: 600;
+   font-weight: 800;
+}
+
+.ava.free {
+   background: transparent;
+   border: 1.5px dashed var(--c-line-strong);
+   color: var(--c-faint);
+   font-weight: 500;
+}
+
+.dot {
+   position: absolute;
+   right: -2px;
+   bottom: -2px;
+   width: 13px;
+   height: 13px;
+   border-radius: 50%;
+   background: var(--c-faint);
+   border: 3px solid var(--c-surface);
+}
+
+.seat.me .dot {
+   border-color: #1d1510;
+}
+
+.dot.on {
+   background: var(--c-success);
+}
+
+.who {
+   flex: 1;
+   min-width: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 2px;
+}
+
+.name-row {
+   display: flex;
+   align-items: baseline;
+   flex-wrap: wrap;
+   gap: 2px 10px;
+}
+
+.name-row .link {
+   padding: 2px 0;
+}
+
+.seat-name {
+   font-size: 1.05rem;
+   font-weight: 700;
+   overflow-wrap: anywhere;
 }
 
 .seat.empty .seat-name {
@@ -786,43 +973,27 @@ onBeforeUnmount(() => {
    font-size: 0.95rem;
 }
 
-.dot {
-   width: 10px;
-   height: 10px;
-   border-radius: 50%;
-   background: var(--c-line-strong);
-   flex-shrink: 0;
-}
-
-.dot.on {
-   background: var(--c-success);
-}
-
-.tag {
-   font-size: 0.75rem;
-   font-weight: 600;
-   padding: 2px 8px;
-   border-radius: 999px;
-   background: var(--c-surface-2);
+.role {
+   font-size: 0.8rem;
    color: var(--c-muted);
 }
 
-.tag.bot {
-   background: #1d2a36;
-   color: #8ec5ff;
+.pill {
+   flex-shrink: 0;
+   padding: 4px 11px;
+   border-radius: 999px;
+   font-size: 0.78rem;
+   font-weight: 700;
 }
 
-.add-bot {
-   color: var(--c-accent-soft);
+.pill.ready {
+   background: var(--c-success-bg);
+   color: var(--c-success);
 }
 
-.tag.host {
-   background: var(--c-accent-bg);
-   color: var(--c-accent-soft);
-}
-
-.hint {
-   margin: 14px 0 0;
-   font-size: 0.9rem;
+.pill.wait {
+   background: var(--c-surface-2);
+   color: var(--c-muted);
+   font-weight: 600;
 }
 </style>

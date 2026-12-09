@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
-import { SUIT_SYMBOLS, HANDS, VALUES, getCardsToRemove } from '@shared/cards.js';
+import { HANDS, VALUES, getCardsToRemove } from '@shared/cards.js';
 import { bidOrder, ranking } from '@shared/rules.js';
 import { sound } from '@/lib/sound.js';
 import PokerTable from './PokerTable.vue';
@@ -11,7 +11,9 @@ import FinalResults from './FinalResults.vue';
 import KickDialog from './KickDialog.vue';
 import SpectatorHands from './SpectatorHands.vue';
 import MoneySettings from './MoneySettings.vue';
+import SuitIcon from './SuitIcon.vue';
 import { formatMoney } from '@/lib/money.js';
+import { seatColor, initialOf } from '@/lib/seats.js';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
 // Tre disposizioni (vedi gli stili in fondo):
@@ -165,7 +167,8 @@ const took = computed(() => {
    const card = plays.find((p) => p.seat === winner).card;
    return {
       name: nameOf(winner),
-      text: `${card.value}${SUIT_SYMBOLS[card.suit]}`,
+      value: card.value,
+      suit: card.suit,
       red: card.suit === 'H' || card.suit === 'D',
    };
 });
@@ -528,13 +531,16 @@ onBeforeUnmount(() => {
       <header class="bar">
          <div class="info">
             <span class="room-code extra" title="Codice della stanza">{{ code }}</span>
-            <span class="hand-no">Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }}/{{ view.handsTotal }}</span>
+            <span class="hand-no"
+               >Turno {{ Math.min(view.handIndex + 1, view.handsTotal)
+               }}<span class="of">/{{ view.handsTotal }}</span></span
+            >
             <!-- su telefono questi dati stanno nell'icona ⓘ -->
             <span class="extra extra-group">
                <template v-if="!finished && !setupPhase">
                   <span class="sep">·</span>
                   <span :title="`${view.cards} carte a testa, quindi ${view.cards} prese in palio`"
-                     >{{ view.cards }} {{ view.cards === 1 ? 'presa' : 'prese' }}</span
+                     >Mano da {{ view.cards }}</span
                   >
                </template>
                <span v-if="stake" class="money-tag" :title="`Partita a soldi: ${formatMoney(stake)} a testa`"
@@ -547,6 +553,10 @@ onBeforeUnmount(() => {
                   >· {{ spectators.length }} a guardare</span
                >
             </span>
+            <span class="low-chip" :title="`Con ${view.playerCount} giocatori il mazzo parte dal ${lowestCard}`"
+               ><span class="low-label">Carta più bassa</span><span class="low-short">dal</span
+               ><span class="low-card">{{ lowestCard }}</span></span
+            >
             <span v-if="spectating" class="watch-tag">Stai guardando</span>
             <button
                v-if="viewers.length"
@@ -626,8 +636,8 @@ onBeforeUnmount(() => {
          >
             <span v-if="took" class="turn"
                >★ {{ took.name }} ha preso con
-               <span class="tcard" :class="{ red: took.red }">{{ took.text }}</span></span
-            >
+               <span class="tcard" :class="{ red: took.red }">{{ took.value }}<SuitIcon :suit="took.suit" /></span
+            ></span>
             <span v-else class="turn">{{ turnText }}</span>
             <span
                v-if="clock && !paused && !finished"
@@ -639,6 +649,12 @@ onBeforeUnmount(() => {
          </div>
 
          <div class="tools">
+            <!-- telefono in orizzontale: la carta più bassa sta qui, sulla riga dell'ingranaggio, dove c'è posto -->
+            <span
+               class="low-chip in-tools"
+               :title="`Con ${view.playerCount} giocatori il mazzo parte dal ${lowestCard}`"
+               ><span class="low-short">dal</span><span class="low-card">{{ lowestCard }}</span></span
+            >
             <div class="menu-wrap">
                <button
                   type="button"
@@ -869,12 +885,6 @@ onBeforeUnmount(() => {
             @reveal="emit('reveal', $event)"
          />
 
-         <!-- La carta più bassa del mazzo, che cambia con il numero di giocatori -->
-         <p class="lowest" :title="`Con ${view.playerCount} giocatori il mazzo parte dal ${lowestCard}`">
-            <span class="lowest-label">Carta più bassa</span>
-            <span class="lowest-value">{{ lowestCard }}</span>
-         </p>
-
          <!-- Su telefono: i dati non rilevanti si aprono dall'icona ⓘ -->
          <div v-if="infoOpen" class="confirm-backdrop" @click.self="infoOpen = false">
             <section class="confirm info-card" role="dialog" aria-modal="true" aria-labelledby="info-title">
@@ -882,11 +892,11 @@ onBeforeUnmount(() => {
                <dl class="info-list">
                   <dt>Stanza</dt>
                   <dd class="room-code">{{ code }}</dd>
-                  <dt>Mano</dt>
+                  <dt>Turno</dt>
                   <dd>{{ Math.min(view.handIndex + 1, view.handsTotal) }} di {{ view.handsTotal }}</dd>
                   <template v-if="!finished && !setupPhase">
-                     <dt>Prese in palio</dt>
-                     <dd>{{ view.cards }}</dd>
+                     <dt>Mano da</dt>
+                     <dd>{{ view.cards }} carte</dd>
                   </template>
                   <dt>Carta più bassa</dt>
                   <dd class="lowest-value">{{ lowestCard }}</dd>
@@ -1102,6 +1112,9 @@ onBeforeUnmount(() => {
          <ol class="rank-list">
             <li v-for="r in rankRows" :key="r.seat" :class="{ me: r.seat === view.seat, first: r.place === 1 }">
                <span class="rplace">{{ r.place }}°</span>
+               <span class="rava" :style="{ background: seatColor(r.seat) }" aria-hidden="true">{{
+                  initialOf(nameOf(r.seat))
+               }}</span>
                <span class="rwho">
                   <span class="rname">{{ nameOf(r.seat) }}</span>
                   <span v-if="r.gap" class="rgap">−{{ r.gap }} dal primo</span>
@@ -1187,7 +1200,7 @@ onBeforeUnmount(() => {
             <header class="board-head">
                <h2 id="board-title">Tabellone</h2>
                <span class="muted"
-                  >Mano {{ Math.min(view.handIndex + 1, view.handsTotal) }} di {{ view.handsTotal }}</span
+                  >Turno {{ Math.min(view.handIndex + 1, view.handsTotal) }} di {{ view.handsTotal }}</span
                >
                <button ref="closeBtn" type="button" class="close" aria-label="Chiudi il tabellone" @click="closeBoard">
                   <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
@@ -1200,7 +1213,7 @@ onBeforeUnmount(() => {
                <table class="score">
                   <thead>
                      <tr>
-                        <th scope="col" class="hcol">Mano</th>
+                        <th scope="col" class="hcol">Turno</th>
                         <th v-for="seat in seats" :key="seat" scope="col" :class="{ me: seat === view.seat }">
                            {{ nameOf(seat) }}
                         </th>
@@ -1301,6 +1314,10 @@ onBeforeUnmount(() => {
    font-weight: 700;
 }
 
+.hand-no .of {
+   color: var(--c-faint);
+}
+
 .sep {
    color: var(--c-faint);
 }
@@ -1314,8 +1331,12 @@ onBeforeUnmount(() => {
    color: var(--c-muted);
 }
 
+/* quando tocca a te la riga diventa una capsula arancione */
 .turn-line.mine {
-   color: var(--c-accent);
+   color: #ffd2b0;
+   background: #1d1510;
+   border-color: var(--c-accent);
+   box-shadow: 0 0 24px rgba(255, 138, 61, 0.22);
 }
 
 .turn-line.took {
@@ -1327,6 +1348,11 @@ onBeforeUnmount(() => {
    align-items: center;
    justify-content: center;
    gap: 12px;
+   justify-self: center;
+   max-width: 100%;
+   padding: 4px 18px;
+   border-radius: 999px;
+   border: 1px solid transparent;
 }
 
 .turn {
@@ -1339,12 +1365,12 @@ onBeforeUnmount(() => {
 .tcard {
    padding: 0 6px;
    border-radius: 6px;
-   background: #fffdf9;
-   color: #1b1d22;
+   background: #fff;
+   color: #111214;
 }
 
 .tcard.red {
-   color: #cf3333;
+   color: #c8102e;
 }
 
 .tools {
@@ -1361,9 +1387,9 @@ onBeforeUnmount(() => {
    width: 44px;
    height: 44px;
    padding: 0;
-   border-radius: 50%;
+   border-radius: 12px;
    border: 1px solid var(--c-line-strong);
-   background: var(--c-surface-2);
+   background: var(--c-surface);
    color: var(--c-text);
    cursor: pointer;
 }
@@ -1489,30 +1515,42 @@ onBeforeUnmount(() => {
    }
 }
 
-/* ---------- Carta più bassa, in alto a sinistra del tavolo ---------- */
+/* ---------- Carta più bassa: sempre in vista nella barra, con una mini carta ---------- */
 
-.lowest {
-   position: absolute;
-   top: 4px;
-   left: 4px;
-   z-index: 5;
-   margin: 0;
-   display: flex;
-   flex-direction: column;
+.low-chip {
+   align-self: center;
+   display: inline-flex;
    align-items: center;
-   padding: 4px 10px 6px;
-   border-radius: 12px;
+   gap: 8px;
+   padding: 3px 4px 3px 11px;
+   border-radius: 999px;
    background: var(--c-surface);
    border: 1px solid var(--c-line-strong);
-   line-height: 1.1;
-   pointer-events: none;
-}
-
-.lowest-label {
-   font-size: 0.68rem;
+   font-size: 0.78rem;
    font-weight: 600;
    color: var(--c-muted);
    white-space: nowrap;
+}
+
+.low-short,
+.low-chip.in-tools {
+   display: none;
+}
+
+.low-card {
+   display: grid;
+   place-items: center;
+   min-width: 20px;
+   height: 27px;
+   padding: 0 3px;
+   border-radius: 4px;
+   background: #fff;
+   color: #111214;
+   font-family: 'Card Index', Georgia, serif;
+   font-stretch: 62%;
+   font-weight: 700;
+   font-size: 1rem;
+   line-height: 1;
 }
 
 .lowest-value {
@@ -1577,9 +1615,28 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 599px), (max-height: 540px) {
-   .extra,
-   .lowest {
+   .extra {
       display: none;
+   }
+
+   /* su telefono la carta più bassa resta, con la scritta corta: "dal 6" */
+   .low-label {
+      display: none;
+   }
+
+   .low-short {
+      display: inline;
+   }
+
+   .low-chip {
+      gap: 5px;
+      padding: 2px 2px 2px 8px;
+   }
+
+   .low-card {
+      min-width: 18px;
+      height: 24px;
+      font-size: 0.9rem;
    }
 
    .info-btn {
@@ -1790,10 +1847,12 @@ onBeforeUnmount(() => {
 .confirm {
    width: min(100%, 440px);
    padding: 24px;
-   border-radius: 22px;
-   background: var(--c-panel);
+   border-radius: 24px;
+   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface) 140px);
    border: 1px solid var(--c-danger-line);
-   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+   box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 30px 80px rgba(0, 0, 0, 0.6);
 }
 
 .confirm h2 {
@@ -1860,25 +1919,39 @@ onBeforeUnmount(() => {
    background: var(--c-hover);
 }
 
+/* Tabellone | Classifica: due schede affiancate in un unico riquadro */
 .dock-tabs {
    display: grid;
    grid-template-columns: 1fr 1fr;
-   gap: 8px;
+   gap: 4px;
+   padding: 4px;
+   border-radius: 16px;
+   background: var(--c-panel);
+   border: 1px solid var(--c-line);
    flex-shrink: 0;
 }
 
 .dock-tabs .board-btn {
    flex-direction: column;
    gap: 2px;
-   min-height: 60px;
+   min-height: 56px;
    padding: 6px 4px;
+   border: 0;
+   border-radius: 12px;
+   background: transparent;
+   color: var(--c-muted);
    font-size: 0.9rem;
 }
 
-.board-btn.on {
-   background: var(--c-accent-bg);
-   border-color: var(--c-accent-line);
-   color: var(--c-accent-soft);
+.dock-tabs .board-btn:hover {
+   background: var(--c-surface);
+   color: var(--c-text);
+}
+
+.board-btn.on,
+.dock-tabs .board-btn.on {
+   background: var(--c-surface-2);
+   color: var(--c-text);
 }
 
 /* sopra al pulsante dell'azione: perché tocca a te */
@@ -1910,9 +1983,10 @@ onBeforeUnmount(() => {
 /* quando non tocca a te: chi stiamo aspettando */
 .wait-text {
    margin: 0;
-   padding: 12px;
-   border-radius: 16px;
+   padding: 14px;
+   border-radius: 18px;
    background: var(--c-panel);
+   border: 1px solid var(--c-line);
    color: var(--c-muted);
    text-align: center;
    font-weight: 600;
@@ -1953,7 +2027,7 @@ onBeforeUnmount(() => {
 .bid-box {
    padding: 16px;
    border-radius: 20px;
-   background: var(--c-panel);
+   background: linear-gradient(180deg, #1d1510, var(--c-panel));
    border: 1px solid var(--c-accent-line);
 }
 
@@ -1996,8 +2070,14 @@ onBeforeUnmount(() => {
 .bid {
    min-height: 60px;
    padding: 0;
+   border-radius: 14px;
    font-size: 1.5rem;
    font-weight: 700;
+}
+
+/* il numero che il dealer non può dire */
+.bid:disabled:not(.on) {
+   text-decoration: line-through;
 }
 
 .hint {
@@ -2013,13 +2093,16 @@ onBeforeUnmount(() => {
    gap: 2px;
    padding: 16px;
    border-radius: 20px;
-   background: var(--c-panel);
+   background: linear-gradient(180deg, #1d1510, var(--c-panel));
+   border: 1px solid var(--c-accent-line);
 }
 
 .mine-label {
-   font-size: 0.85rem;
-   font-weight: 600;
-   color: var(--c-muted);
+   font-size: 0.75rem;
+   font-weight: 700;
+   letter-spacing: 0.1em;
+   text-transform: uppercase;
+   color: var(--c-accent-soft);
 }
 
 .mine-value {
@@ -2056,7 +2139,7 @@ onBeforeUnmount(() => {
 
 /* senza carte (si mescola, fine partita) la mano tiene comunque il suo posto: il tavolo non salta */
 .hand-slot.empty {
-   height: calc(min(104px, 15dvh) * 1.42 + 14px);
+   height: calc(min(104px, 15dvh) * 1.42 + 26px);
 }
 
 /* Il suggerimento di girare il telefono si vede solo sul telefono in verticale */
@@ -2289,12 +2372,29 @@ onBeforeUnmount(() => {
    min-height: 44px;
    padding: 4px 10px;
    border-radius: 12px;
-   background: var(--c-surface);
+   background: transparent;
    border: 1px solid transparent;
 }
 
+.rank-list li.first {
+   background: var(--c-surface);
+}
+
 .rank-list li.me {
-   border-color: var(--c-accent);
+   background: var(--c-accent-bg);
+   border-color: var(--c-accent-line);
+}
+
+.rava {
+   display: grid;
+   place-items: center;
+   flex-shrink: 0;
+   width: 26px;
+   height: 26px;
+   border-radius: 50%;
+   color: #121316;
+   font-size: 0.78rem;
+   font-weight: 800;
 }
 
 .rplace {
@@ -2365,6 +2465,8 @@ onBeforeUnmount(() => {
 
 .board-head h2 {
    font-size: 1.6rem;
+   font-weight: 800;
+   letter-spacing: -0.01em;
 }
 
 .close {
@@ -2393,7 +2495,8 @@ onBeforeUnmount(() => {
    flex: 1;
    min-height: 0;
    overflow: auto;
-   border-radius: 16px;
+   border-radius: 20px;
+   border: 1px solid var(--c-line);
    background: var(--c-panel);
 }
 
@@ -2418,7 +2521,16 @@ onBeforeUnmount(() => {
    z-index: 1;
    background: var(--c-surface);
    padding-block: 12px;
-   font-size: 1.05rem;
+   font-size: 1rem;
+   font-weight: 700;
+   border-bottom-color: var(--c-line-strong);
+}
+
+.score thead th.hcol {
+   font-size: 0.72rem;
+   letter-spacing: 0.1em;
+   text-transform: uppercase;
+   color: var(--c-faint);
 }
 
 .score thead th.me {
@@ -2475,6 +2587,7 @@ onBeforeUnmount(() => {
 
 .score tr.current {
    background: var(--c-accent-bg);
+   box-shadow: inset 3px 0 0 var(--c-accent);
 }
 
 .score tr.future {
@@ -2486,6 +2599,7 @@ onBeforeUnmount(() => {
    position: sticky;
    bottom: 0;
    background: var(--c-surface);
+   border-top: 1px solid var(--c-line-strong);
    padding-block: 12px;
    font-size: 1.3rem;
    font-weight: 700;
@@ -2667,8 +2781,18 @@ onBeforeUnmount(() => {
    }
 
    .tools {
+      flex: 1;
       margin-left: auto;
       gap: 6px;
+   }
+
+   .info .low-chip {
+      display: none;
+   }
+
+   .low-chip.in-tools {
+      display: inline-flex;
+      margin-right: auto;
    }
 
    .clock {

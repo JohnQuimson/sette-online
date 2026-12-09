@@ -230,6 +230,30 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    "Estrai di nuovo"). Quando non tocchi tu c'è scritto chi si aspetta ("X mescola e dà le carte", "Dichiara X…").
    **Ordina carte**: pulsantino sopra la mano ([Hand.vue](src/components/Hand.vue), `sortHand` in `shared/cards.js`,
    testato): per seme, dalla più bassa alla più alta, alternando semi neri e rossi quando si può. Solo un tocco, mai automatico.
+   **PWA** (09/12): il sito si installa come app (`vite-plugin-pwa` in [vite.config.js](vite.config.js), `registerType: 'autoUpdate'`).
+   Il service worker salva solo l'app (html, js, css, font, icone); `/parties/*` e `/api/*` passano sempre dalla rete
+   (`navigateFallbackDenylist`). Senza rete l'app si apre ma non si gioca. L'icona (proposta B del mockup: 7 di picche e 7 di
+   cuori a ventaglio sul panno verde) si disegna con `node scripts/make-icons.mjs` ([scripts/make-icons.mjs](scripts/make-icons.mjs),
+   usa `@resvg/resvg-js`) e finisce in `public/` (favicon.svg, icons/: 192, 512, maskable 512, apple-touch 180, favicon 32):
+   se cambia il disegno, rilanciarlo. In `npm run dev` il service worker non c'è (solo nella build).
+   **Restyling grafico** (09/12): fatto, dal mockup approvato sul canvas https://claude.ai/artifact/AaaypZozTVjWdgCuPJSjPw.
+   Font **Manrope** (testi) e **Playfair Display** 800 (la scritta "Sette", `.wordmark`, e il titolo dei risultati), tutti
+   self-hosted con `@fontsource` (import in `src/main.js`); gli indici delle carte usano `'Card Index'` (Roboto Serif stretto,
+   `@font-face` in `theme.css`). Token nuovi in `theme.css` (`--felt`, `--wood`, `--font-display`). **Carte**
+   ([PlayingCard.vue](src/components/PlayingCard.vue)): stile poker classico, bianche, indici negli angoli, semi SVG
+   ([src/lib/suits.js](src/lib/suits.js): `SUIT_PATHS`, `PIPS` per la disposizione), asso con seme grande (picche più grande e
+   pieno), J/Q/K senza figure ma con il loro segno al centro (`COURT_PATHS`: K corona, Q diadema, J berretto piumato) e un
+   seme piccolo sotto; sotto i 54px di larghezza diventano "mini" (solo valore e seme); dorso con bordo bianco e reticolo
+   rosso. **Mai i caratteri ♠♥♦♣ nell'interfaccia**: nelle frasi si usa [SuitIcon.vue](src/components/SuitIcon.vue)
+   (restano solo negli `aria-label`). **Colore del posto**: `seatColor(seat)` e `initialOf(name)` in
+   [src/lib/seats.js](src/lib/seats.js) (iniziale nel cerchio su tavolo, sala d'attesa, classifica, riepilogo, podio; il
+   grafico dei risultati tiene la sua palette validata). Tavolo: panno verde con bordo di legno; riquadri con iniziale,
+   nome e numeri (sotto i 640px di tavolo niente iniziale e "BOT" su una riga sua). Mano a ventaglio (`fanStyle` in
+   `Hand.vue`). Parole: **"Turno N/14"** (non "Mano"), **"Mano da N"** (non "N prese in palio"), riepilogo "Turno N di 14
+   concluso"; la **carta più bassa** è sempre in vista in alto ("Carta più bassa" + mini carta; su telefono "dal"). Sala
+   d'attesa a due colonne (giocatori a schede con "Pronto"/"Non ancora", impostazioni a destra), "Cambia nome" accanto al
+   proprio nome, timer a chip ([TimerSelect.vue](src/components/TimerSelect.vue)), partita a soldi con interruttore. Home
+   con 7♠ e 7♥ a ventaglio sul panno. Idee future (non fatte): scelta del mazzo, vista in prima persona, suoni delle carte.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).
@@ -247,8 +271,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
 - Si gioca soprattutto da **PC, tablet e iPad** (anche in orizzontale): il layout è ottimizzato per questi schermi,
   con target tattili grandi. Almeno un amico gioca dal **telefono**, soprattutto in orizzontale: deve essere comodo
   anche lì (provato a 667×320 e 844×340, cioè iPhone con le barre di Safari).
-- Stile "Sera": **solo scuro** (il tema chiaro è stato tolto), accento arancione `#ff8a3d`, font Space Grotesk
-  (token in [src/theme.css](src/theme.css)).
+- Stile "Sera": **solo scuro** (il tema chiaro è stato tolto), accento arancione `#ff8a3d`, font Manrope (non gli
+  piaceva Space Grotesk), carte da poker classiche (token in [src/theme.css](src/theme.css)).
 - Ama le interazioni immediate: un tocco su un numero salva e passa al prossimo, senza pulsanti Avanti/Indietro.
   Le azioni secondarie vanno come link di testo, non come pulsanti.
 - Fai commit solo quando lo chiede.
