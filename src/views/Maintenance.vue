@@ -11,8 +11,7 @@ import PlayingCard from '@/components/PlayingCard.vue';
          <span class="fc right"><PlayingCard :card="{ suit: 'H', value: '7' }" /></span>
       </div>
       <h1><span class="wordmark">Sette</span> in manutenzione</h1>
-      <p class="muted">Stiamo sistemando il sito: per ora non si può giocare. Torna a trovarci più tardi.</p>
-      <span class="tape" aria-hidden="true"></span>
+      <!-- <span class="tape" aria-hidden="true"></span> -->
    </main>
 </template>
 
