@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { sound } from '@/lib/sound.js';
+import { drawSteps } from '@shared/game.js';
 import PlayingCard from './PlayingCard.vue';
 import SuitIcon from './SuitIcon.vue';
 import { seatColor, initialOf } from '@/lib/seats.js';
@@ -19,6 +20,7 @@ const props = defineProps({
    revealDelayMs: { type: Number, default: 0 }, // la briscola si scopre quando finisce di dare le carte
    timeFraction: { type: Number, default: null }, // 0..1 del tempo rimasto a chi deve muovere (null = nessun timer)
    drawShown: { type: Number, default: 0 }, // al tavolo: quante carte dell'estrazione del dealer sono già girate
+   seatShuffleKey: { type: Number, default: 0 }, // cresce quando l'host rimescola i posti: i giocatori si risiedono
 });
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
@@ -51,12 +53,24 @@ const bidSide = (s) => {
 
 // Prima della prima mano le carte dell'estrazione stanno scoperte davanti ai giocatori, una alla volta
 const drawing = computed(() => props.view.phase === 'setup' && !!props.view.draw);
-const drawComplete = computed(() => drawing.value && props.drawShown >= props.view.draw.cards.length);
+const steps = computed(() => drawSteps(props.view.draw));
+const drawComplete = computed(() => drawing.value && props.drawShown >= steps.value.length);
+// Nello spareggio chi non è più in gara ha la carta ingrigita
+const drawOut = computed(() => {
+   if (!drawing.value || !props.drawShown) return new Set();
+   const round = steps.value[props.drawShown - 1].round;
+   if (round === 0) return new Set();
+   const inRound = new Set(steps.value.filter((p) => p.round === round).map((p) => p.seat));
+   return new Set(steps.value.filter((p) => !inRound.has(p.seat)).map((p) => p.seat));
+});
 const dealerShown = computed(() => props.view.phase !== 'setup' || drawComplete.value);
 
 const plays = computed(() => {
    if (drawing.value) {
-      return props.view.draw.cards.slice(0, props.drawShown).map((card, seat) => ({ seat, card }));
+      // davanti a ognuno l'ultima carta che ha pescato (nello spareggio la nuova copre la vecchia)
+      const last = new Map();
+      for (const p of steps.value.slice(0, props.drawShown)) last.set(p.seat, p);
+      return [...last.values()].map((p) => ({ seat: p.seat, card: p.card, key: `${p.seat}-${p.round}` }));
    }
    return props.shown?.plays ?? props.view.trick;
 });
@@ -84,6 +98,22 @@ const pileCount = (seat) => Math.max(0, props.view.taken[seat] - (props.shown &&
 const low = computed(() => props.timeFraction !== null && props.timeFraction < 0.25);
 const dealerSeat = computed(() => seats.value[props.view.dealer]);
 const dealingPhase = computed(() => props.view.phase === 'dealing');
+
+// ---------- posti rimescolati: i riquadri partono dal centro e vanno ai nuovi posti, con un suono ----------
+
+const regather = ref(false);
+let regatherTimer = null;
+watch(
+   () => props.seatShuffleKey,
+   async () => {
+      clearTimeout(regatherTimer);
+      regather.value = false;
+      await nextTick();
+      regather.value = true;
+      sound.seatShuffle();
+      regatherTimer = setTimeout(() => (regather.value = false), 1400);
+   },
+);
 
 // ---------- riferimenti al DOM (per le animazioni) ----------
 
@@ -165,7 +195,7 @@ watch(
             easing: 'ease-out',
             fill: 'both',
          });
-         timers.push(setTimeout(() => sound.deal(), i * stepMs + 40));
+         timers.push(setTimeout(() => sound.deal(0.36), i * stepMs + 40));
       });
 
       timers.push(
@@ -220,12 +250,12 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
             <!-- La carta giocata sta davanti a chi l'ha giocata -->
             <div
                v-for="p in plays"
-               :key="'card' + p.seat"
+               :key="'card' + (p.key ?? p.seat)"
                :ref="(el) => (playedEls[p.seat] = el)"
                class="played"
                :style="{ ...seatStyle(seatOf(p.seat)), ...flyStyle(p.seat) }"
             >
-               <PlayingCard :card="p.card" :glow="leader === p.seat && !collecting" />
+               <PlayingCard :card="p.card" :glow="leader === p.seat && !collecting" :dim="drawOut.has(p.seat)" />
             </div>
 
             <!-- Le prese fatte, accanto al riquadro di ognuno: in uno strato sotto le carte giocate, così una carta
@@ -252,7 +282,8 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                :key="'seat' + s.seat"
                :ref="(el) => (seatEls[s.seat] = el)"
                class="seat"
-               :style="seatStyle(s)"
+               :class="{ regather }"
+               :style="{ ...seatStyle(s), '--k': s.seat }"
             >
                <div
                   class="chip"
@@ -590,6 +621,20 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    z-index: 3;
 }
 
+/* Posti rimescolati: ogni riquadro arriva dal centro del tavolo al suo nuovo posto, uno dopo l'altro */
+.seat.regather {
+   animation: regather 0.7s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+   animation-delay: calc(var(--k) * 70ms);
+}
+
+@keyframes regather {
+   from {
+      translate: calc(var(--cos) * -44cqw) calc(var(--sin) * -44cqw / var(--ar));
+      scale: 0.6;
+      opacity: 0;
+   }
+}
+
 /* lo strato delle pile: stesso punto del riquadro, ma sotto le carte giocate (z-index 2) */
 .seat.pile-seat {
    z-index: 1;
@@ -672,9 +717,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 .chip.turn {
    border-color: var(--c-accent);
    background: var(--c-accent-bg);
-   box-shadow:
-      0 0 0 2px var(--c-accent),
-      0 0 16px 2px var(--c-focus);
+   box-shadow: 0 0 0 2px var(--c-accent);
 }
 
 /* Ha preso l'ultima presa */
@@ -848,6 +891,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
 @media (prefers-reduced-motion: reduce) {
    .played,
+   .seat.regather,
    .bidflash,
    .reveal,
    .deckfront.shuffling .sheet {

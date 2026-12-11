@@ -21,6 +21,9 @@ Le carte che avanzano dopo aver dato restano coperte nel mazzo.
 ## Struttura della partita
 
 - La partita dura **14 mani**. Le carte date a ciascuno sono, in ordine: 7, 6, 5, 4, 3, 2, 1, 1, 2, 3, 4, 5, 6, 7.
+- Il **dealer della prima mano** si estrae: ognuno pesca una carta scoperta e dà le carte chi ha la più alta (conta solo
+  il valore, non il seme). Se la carta più alta è uguale per due o più giocatori, **solo loro** pescano un'altra carta e
+  vince la più alta; se sono di nuovo pari si ripete, finché ne resta uno.
 - Il **dealer** cambia a ogni mano, passando al giocatore successivo in senso antiorario.
 - Il giro (dare le carte, dichiarare, giocare, prendere) va sempre in **senso antiorario**.
 

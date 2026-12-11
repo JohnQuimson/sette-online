@@ -149,10 +149,12 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    **Tavolo prima della partita** (30/11): "Avvia la partita" in sala d'attesa (`C.START`, min 4) porta tutti al tavolo con i
    giocatori intorno, in una fase della partita a sé, `'setup'` (`setupGame` in [shared/game.js](shared/game.js): nessuna
    carta, `dealer = -1`). L'host ha due pulsanti, visibili insieme: **Estrai dealer** (`C.DRAW` → `drawForSetup`: ognuno pesca una
-   carta scoperta che sta sul tavolo davanti a lui, vince la più alta, a parità il seme; `view.draw = { cards, dealer, key }`,
+   carta scoperta che sta sul tavolo davanti a lui, vince la più alta (conta solo il valore); **a parità ripescano solo i pari**, finché ne resta uno (modifica 11/12: `view.draw = { cards, rounds, dealer, key }`, `rounds` = gli spareggi `[{ seat, card }]`, `drawSteps(draw)` in `game.js` dà la sequenza da girare; in app pausa prima dello spareggio, carte di chi è fuori ingrigite, "Spareggio tra X e Y"),
    `key` cresce a ogni estrazione; le carte si girano una a una in `Game.vue`, `drawShown`, e solo alla fine compare la "D" e la
    carta del dealer si illumina) e **Randomizza posti** (`C.SHUFFLE_SEATS`: il server rimescola i posti 1..n−1, l'host resta
-   al posto 0 perché host = posto 0 in tutto il codice; `welcomeAll` rimanda a ognuno il suo posto). **Dopo l'estrazione i posti
+   al posto 0 perché host = posto 0 in tutto il codice; `welcomeAll` rimanda a ognuno il suo posto; poi manda a tutti
+   `S.SEATS_SHUFFLED { by }`: l'app suona `sound.seatShuffle`, i riquadri arrivano dal centro ai nuovi posti e compare
+   "X ha rimescolato i posti"). **Dopo l'estrazione i posti
    sono bloccati** (il server rifiuta `SHUFFLE_SEATS`, il pulsante si disabilita); si può ri-estrarre quante volte si vuole.
    Appena c'è un'estrazione compare **Inizia la partita** (`C.BEGIN` → `beginGame`: parte la prima mano, il dealer mescola come
    al solito). Nessun timer né pausa in `setup` (`arm` non parte, `C.PAUSE` rifiutato). Espellere al tavolo non mette un bot:
@@ -197,7 +199,7 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    stanza e, per ogni giocatore, nome, bot sì/no, posizione (a pari merito), punti, **mani centrate** (dichiarate = prese,
    `exact` di `seatStats`) e prese totali. Si scrive una volta sola (`state.recorded`), le partite annullate non entrano, un
    errore di scrittura non ferma il gioco. `GET /api/history` dà le ultime 100; la pagina `/storico`
-   ([History.vue](src/views/History.vue)) le mostra dalla più recente, con il link "Storico" in basso a destra nella Home.
+   ([History.vue](src/views/History.vue)) le mostra dalla più recente, con il link "Storico" in basso a destra nella Home. Lo storico si apre anche **dentro la stanza** (11/12), senza uscire: link "Storico partite" sotto il codice in sala d'attesa e voce "Storico partite" nel menu dell'ingranaggio al tavolo (`@history` da `Game.vue`); finestra in `Room.vue` con "Tutte" / "Stanza CODICE". L'elenco è un componente unico, [HistoryList.vue](src/components/HistoryList.vue) (prop `room` per filtrare), usato anche da `/storico`.
    **È pubblica**: chi ha l'indirizzo del sito la vede. (2) **Raccolta automatica**: a presa completa, se chi ha vinto non
    tocca "Raccogli carte", dopo 5 s dalla comparsa del pulsante (`COLLECT_READY_MS` 1,2 s + `COLLECT_AUTO_MS` 5 s) il server
    raccoglie da solo (`arm` in `collecting`, anche senza timer per mossa; non mostra il conto alla rovescia). (3) **Cambio nome**
@@ -256,6 +258,12 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    d'attesa a due colonne (giocatori a schede con "Pronto"/"Non ancora", impostazioni a destra), "Cambia nome" accanto al
    proprio nome, timer a chip ([TimerSelect.vue](src/components/TimerSelect.vue)), partita a soldi con interruttore. Home
    con 7♠ e 7♥ a ventaglio sul panno. Idee future (non fatte): scelta del mazzo, vista in prima persona, suoni delle carte.
+   **Niente "AI slop"** (11/12): nessun alone/bagliore colorato (via le ombre arancioni dei pulsanti, del "tocca a te",
+   della carta vincente, dei riquadri), nessuno sfondo a sfumature decorative né sfocature: superfici piatte e bordi netti
+   (la carta che vince ha solo un bordo arancione). Icona del tabellone: un foglio a righe e colonne. **Suoni delle carte**
+   ([sound.js](src/lib/sound.js), sintetizzati con `noiseHit`): mescolata a riffle (scatti carta per carta che accelerano e
+   rallentano, il "ponte", due volte, e il mazzo battuto sul panno), carta data = strisciata che parte dal mazzo + tocco
+   attutito all'arrivo (`deal(land)`).
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

@@ -310,6 +310,8 @@ export class Room extends Server {
       this.welcomeAll(); // i posti sono cambiati
       this.broadcastLobby();
       this.broadcastGame();
+      // lo si dice a tutti, così l'app fa sentire e vedere che i posti sono cambiati
+      this.broadcast(JSON.stringify({ type: S.SEATS_SHUFFLED, by: player.name }));
    }
 
    /** Comincia la prima mano dal dealer estratto: lui mescola e dà le carte. */

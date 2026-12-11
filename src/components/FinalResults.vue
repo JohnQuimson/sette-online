@@ -328,7 +328,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    inset: 0;
    z-index: 2000;
    overflow-y: auto;
-   background: radial-gradient(900px 420px at 50% -120px, rgba(255, 138, 61, 0.16), transparent 70%), var(--c-bg);
+   background: var(--c-bg);
    padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
    animation: fade 0.3s ease-out;
 }
@@ -403,8 +403,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    font-size: 1.4rem;
    box-shadow:
       0 0 0 3px var(--c-bg),
-      0 0 0 5px var(--c-accent),
-      0 8px 24px rgba(255, 138, 61, 0.35);
+      0 0 0 5px var(--c-accent);
 }
 
 .pname {
@@ -435,8 +434,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    font-size: 1.4rem;
    box-shadow:
       0 0 0 3px var(--c-bg),
-      0 0 0 5px var(--c-accent),
-      0 8px 24px rgba(255, 138, 61, 0.35);
+      0 0 0 5px var(--c-accent);
 }
 
 .pname {
@@ -455,7 +453,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    place-items: start center;
    padding-top: 10px;
    border-radius: 16px 16px 0 0;
-   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface));
+   background: var(--c-surface-2);
    border: 1px solid var(--c-line-strong);
    border-bottom: 0;
    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -463,7 +461,7 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
 
 .p1 .block {
    height: 130px;
-   background: linear-gradient(180deg, rgba(255, 138, 61, 0.28), rgba(255, 138, 61, 0.06));
+   background: var(--c-accent-bg);
    border-color: var(--c-accent-line);
 }
 

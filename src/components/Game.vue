@@ -2,6 +2,7 @@
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import { HANDS, VALUES, getCardsToRemove } from '@shared/cards.js';
 import { bidOrder, ranking } from '@shared/rules.js';
+import { drawSteps } from '@shared/game.js';
 import { sound } from '@/lib/sound.js';
 import PokerTable from './PokerTable.vue';
 import Hand from './Hand.vue';
@@ -31,8 +32,10 @@ const props = defineProps({
    spectators: { type: Array, default: () => [] }, // chi sta guardando: [{ id, name, cards }]
    stake: { type: Number, default: 0 }, // partita a soldi: quota a testa in euro (0 = non a soldi)
    paidPlaces: { type: Number, default: 1 }, // partita a soldi: 1 = vince solo il primo, 2 = anche il secondo
+   seatShuffleKey: { type: Number, default: 0 }, // cresce quando l'host rimescola i posti
 });
 const emit = defineEmits([
+   'history',
    'deal',
    'bid',
    'play',
@@ -201,13 +204,26 @@ watch(
 // ---------- al tavolo: l'estrazione del dealer, carte girate una a una davanti ai giocatori ----------
 
 const DRAW_STEP_MS = 650;
-const drawShown = ref(props.view.draw ? props.view.draw.cards.length : 0); // chi arriva dopo trova già le carte girate
+const DRAW_TIE_PAUSE_MS = 1400; // prima di uno spareggio: il tempo di vedere chi è pari
+const steps = computed(() => drawSteps(props.view.draw)); // le carte da girare, primo giro e poi spareggi
+const drawShown = ref(steps.value.length); // chi arriva dopo trova già le carte girate
 let drawKey = props.view.draw?.key ?? null;
 let drawTimer = null;
+function nextDrawStep() {
+   drawShown.value += 1;
+   sound.place();
+   const all = steps.value;
+   if (drawShown.value >= all.length) {
+      if (props.view.draw.dealer === props.view.seat) sound.yourTurn(); // tocca a te dare le carte
+      return;
+   }
+   const newRound = all[drawShown.value].round !== all[drawShown.value - 1].round;
+   drawTimer = setTimeout(nextDrawStep, newRound ? DRAW_TIE_PAUSE_MS : DRAW_STEP_MS);
+}
 watch(
    () => props.view.draw?.key ?? null,
    (key) => {
-      clearInterval(drawTimer);
+      clearTimeout(drawTimer);
       if (key === null) {
          drawShown.value = 0;
          drawKey = null;
@@ -216,18 +232,24 @@ watch(
       if (key === drawKey) return;
       drawKey = key;
       drawShown.value = 0;
-      drawTimer = setInterval(() => {
-         drawShown.value += 1;
-         sound.place();
-         if (drawShown.value >= props.view.draw.cards.length) {
-            clearInterval(drawTimer);
-            if (props.view.draw.dealer === props.view.seat) sound.yourTurn(); // tocca a te dare le carte
-         }
-      }, DRAW_STEP_MS);
+      drawTimer = setTimeout(nextDrawStep, DRAW_STEP_MS);
    },
 );
-const drawDone = computed(() => !!props.view.draw && drawShown.value >= props.view.draw.cards.length);
+const drawDone = computed(() => !!props.view.draw && drawShown.value >= steps.value.length);
 const drawBusy = computed(() => !!props.view.draw && !drawDone.value); // le carte si stanno ancora girando
+// Spareggio in corso (o appena mostrato): i nomi di chi ripesca
+const drawTieNames = computed(() => {
+   if (!props.view.draw || drawDone.value) return '';
+   const all = steps.value;
+   const shown = all.slice(0, drawShown.value);
+   const round = shown.length ? shown[shown.length - 1].round : 0;
+   // finito un giro con una parità, si annuncia già lo spareggio che arriva
+   const nextRound = all[drawShown.value]?.round ?? round;
+   const r = Math.max(round, nextRound);
+   if (r === 0) return '';
+   const names = all.filter((p) => p.round === r).map((p) => nameOf(p.seat));
+   return names.slice(0, -1).join(', ') + ' e ' + names[names.length - 1];
+});
 
 // ---------- il dealer mescola, poi dà le carte ----------
 
@@ -362,7 +384,8 @@ const turnText = computed(() => {
    if (paused.value) return 'In pausa';
    if (setupPhase.value) {
       if (!props.view.draw) return props.isHost ? 'Posti e dealer' : `${nameOf(0)} prepara il tavolo`;
-      return drawDone.value ? `Il dealer è ${dealerName.value}` : 'Si estrae il dealer…';
+      if (drawDone.value) return `Il dealer è ${dealerName.value}`;
+      return drawTieNames.value ? `Spareggio tra ${drawTieNames.value}` : 'Si estrae il dealer…';
    }
    if (dealingPhase.value) return myTurn.value ? 'Dai le carte' : `Dà le carte ${dealerName.value}`;
    if (collectingPhase.value)
@@ -518,7 +541,7 @@ onBeforeUnmount(() => {
    clearTimeout(bidsTimer);
    clearTimeout(shuffleTimer);
    clearTimeout(dealTimer);
-   clearInterval(drawTimer);
+   clearTimeout(drawTimer);
    clearTimeout(yourTurnTimer);
    window.removeEventListener('keydown', onKey);
    document.removeEventListener('fullscreenchange', onFullscreenChange);
@@ -594,13 +617,11 @@ onBeforeUnmount(() => {
                @click="openBoard"
             >
                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  <path
-                     d="M4 5h16M4 12h16M4 19h16M9.5 5v14M15 5v14"
-                     fill="none"
-                     stroke="currentColor"
-                     stroke-width="2"
-                     stroke-linecap="round"
-                  />
+                  <!-- il foglio dei punti: riquadro con la riga dei nomi e la colonna dei turni -->
+                  <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                     <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+                     <path d="M3.5 9.2h17M9 4v16M9 14.6h11.5" />
+                  </g>
                </svg>
             </button>
             <button
@@ -702,6 +723,27 @@ onBeforeUnmount(() => {
                            />
                         </svg>
                         <span>{{ soundOn ? 'Suono attivo' : 'Suono disattivato' }}</span>
+                     </button>
+                     <button
+                        type="button"
+                        role="menuitem"
+                        class="menu-item"
+                        @click="
+                           menuOpen = false;
+                           emit('history');
+                        "
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+                           <path
+                              d="M12 7v5l3.2 2"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                           />
+                        </svg>
+                        <span>Storico partite</span>
                      </button>
                      <button
                         v-if="canFullscreen"
@@ -828,6 +870,7 @@ onBeforeUnmount(() => {
             :reveal-delay-ms="revealDelay"
             :time-fraction="paused ? null : timeFraction"
             :draw-shown="drawShown"
+            :seat-shuffle-key="seatShuffleKey"
          >
             <div v-if="paused" class="overlay" role="status">
                <p class="overlay-title">Partita in pausa</p>
@@ -935,13 +978,11 @@ onBeforeUnmount(() => {
          <div class="dock-tabs">
             <button type="button" class="board-btn" aria-haspopup="dialog" @click="openBoard">
                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  <path
-                     d="M4 5h16M4 12h16M4 19h16M9.5 5v14M15 5v14"
-                     fill="none"
-                     stroke="currentColor"
-                     stroke-width="2"
-                     stroke-linecap="round"
-                  />
+                  <!-- il foglio dei punti: riquadro con la riga dei nomi e la colonna dei turni -->
+                  <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                     <rect x="3.5" y="4" width="17" height="16" rx="2.5" />
+                     <path d="M3.5 9.2h17M9 4v16M9 14.6h11.5" />
+                  </g>
                </svg>
                <span>Tabellone</span>
             </button>
@@ -1009,6 +1050,10 @@ onBeforeUnmount(() => {
                   <p v-if="drawDone" class="muted hint">Dealer: {{ dealerName }}. I posti ora sono bloccati.</p>
                </template>
                <p v-else class="wait-text">{{ nameOf(0) }} sceglie i posti e il dealer.</p>
+               <!-- parità sulla carta più alta: ripescano solo i pari -->
+               <p v-if="drawTieNames" class="tie-note" role="status">
+                  <b>Spareggio</b> tra {{ drawTieNames }}: ripescano una carta.
+               </p>
             </div>
 
             <!-- Presa completa: chi ha vinto la raccoglie -->
@@ -1336,7 +1381,6 @@ onBeforeUnmount(() => {
    color: #ffd2b0;
    background: #1d1510;
    border-color: var(--c-accent);
-   box-shadow: 0 0 24px rgba(255, 138, 61, 0.22);
 }
 
 .turn-line.took {
@@ -1663,28 +1707,6 @@ onBeforeUnmount(() => {
    box-shadow: inset 0 0 0 5px var(--c-accent); /* il bordo semplice resta per tutto il turno */
 }
 
-/* il bagliore c'è solo all'inizio del turno, poi sparisce */
-.turn-aura::after {
-   content: '';
-   position: absolute;
-   inset: 0;
-   box-shadow: inset 0 0 70px 8px rgba(255, 138, 61, 0.42);
-   opacity: 0;
-   animation: turn-glow 1.6s ease-out 1;
-}
-
-@keyframes turn-glow {
-   0% {
-      opacity: 0;
-   }
-   20% {
-      opacity: 1;
-   }
-   100% {
-      opacity: 0;
-   }
-}
-
 /* ---------- Totale delle dichiarazioni, sotto il tabellone ---------- */
 
 .setup-box {
@@ -1848,7 +1870,7 @@ onBeforeUnmount(() => {
    width: min(100%, 440px);
    padding: 24px;
    border-radius: 24px;
-   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface) 140px);
+   background: var(--c-surface);
    border: 1px solid var(--c-danger-line);
    box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.05),
@@ -1955,6 +1977,20 @@ onBeforeUnmount(() => {
 }
 
 /* sopra al pulsante dell'azione: perché tocca a te */
+.tie-note {
+   margin: 0;
+   padding: 8px 12px;
+   border-radius: 12px;
+   background: var(--c-inset);
+   border: 1px solid var(--c-line-strong);
+   font-size: 0.9rem;
+   text-align: center;
+}
+
+.tie-note b {
+   color: var(--c-accent);
+}
+
 .step-label {
    margin: 0 0 6px;
    font-size: 0.8rem;
@@ -2027,7 +2063,7 @@ onBeforeUnmount(() => {
 .bid-box {
    padding: 16px;
    border-radius: 20px;
-   background: linear-gradient(180deg, #1d1510, var(--c-panel));
+   background: var(--c-panel);
    border: 1px solid var(--c-accent-line);
 }
 
@@ -2093,7 +2129,7 @@ onBeforeUnmount(() => {
    gap: 2px;
    padding: 16px;
    border-radius: 20px;
-   background: linear-gradient(180deg, #1d1510, var(--c-panel));
+   background: var(--c-panel);
    border: 1px solid var(--c-accent-line);
 }
 
@@ -2262,9 +2298,7 @@ onBeforeUnmount(() => {
    font-weight: 700;
    letter-spacing: -0.02em;
    white-space: nowrap;
-   box-shadow:
-      0 0 60px 10px var(--c-focus),
-      0 20px 60px rgba(0, 0, 0, 0.6);
+   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
    animation: your-turn 1.5s ease both;
 }
 

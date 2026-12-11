@@ -6,7 +6,8 @@ import {
    setupGame,
    drawForSetup,
    beginGame,
-   cardStrength,
+   cardRank,
+   drawSteps,
    changeableBidder,
    applyAction,
    viewFor,
@@ -449,12 +450,39 @@ describe('estrazione del dealer', () => {
       }
    });
 
-   it('a parità di valore vince il seme più alto: fiori < quadri < cuori < picche; il valore conta più del seme', () => {
-      const card = (value, suit) => ({ value, suit });
-      expect(cardStrength(card('A', 'S'))).toBeGreaterThan(cardStrength(card('A', 'H')));
-      expect(cardStrength(card('A', 'H'))).toBeGreaterThan(cardStrength(card('A', 'D')));
-      expect(cardStrength(card('A', 'D'))).toBeGreaterThan(cardStrength(card('A', 'C')));
-      expect(cardStrength(card('K', 'S'))).toBeLessThan(cardStrength(card('A', 'C')));
+   it('a parità della carta più alta ripescano solo i pari, finché uno vince; il seme non conta', () => {
+      let withTie = 0;
+      let doubleTie = 0;
+      for (let seed = 1; seed <= 3000; seed++) {
+         const draw = drawDealer(7, seeded(seed));
+         let contenders = draw.cards.map((card, seat) => ({ seat, card }));
+         for (const round of draw.rounds) {
+            const top = Math.max(...contenders.map((p) => cardRank(p.card)));
+            const tied = contenders.filter((p) => cardRank(p.card) === top).map((p) => p.seat);
+            expect(tied.length).toBeGreaterThan(1); // si ripesca solo se c'è parità
+            expect(round.map((p) => p.seat)).toEqual(tied); // e ripescano solo i pari
+            contenders = round;
+         }
+         const top = Math.max(...contenders.map((p) => cardRank(p.card)));
+         const winners = contenders.filter((p) => cardRank(p.card) === top);
+         expect(winners).toHaveLength(1);
+         expect(draw.dealer).toBe(winners[0].seat);
+         if (draw.rounds.length) withTie++;
+         if (draw.rounds.length > 1) doubleTie++;
+         const steps = drawSteps(draw);
+         expect(steps).toHaveLength(7 + draw.rounds.flat().length);
+         expect(steps.slice(0, 7).every((s, i) => s.seat === i && s.round === 0)).toBe(true);
+      }
+      expect(withTie).toBeGreaterThan(0);
+      expect(doubleTie).toBeGreaterThan(0);
+   });
+
+   it('nello spareggio le carte sono diverse da quelle già pescate', () => {
+      for (let seed = 1; seed <= 2000; seed++) {
+         const draw = drawDealer(5, seeded(seed));
+         const all = drawSteps(draw).map((s) => s.card.value + s.card.suit);
+         expect(new Set(all).size).toBe(all.length);
+      }
    });
 
    it('estraendo a sorte, ogni posto può diventare dealer', () => {
@@ -648,8 +676,8 @@ describe('il tavolo prima della prima mano', () => {
       expect(state.draw.cards).toHaveLength(6);
       const keys = state.draw.cards.map((c) => c.suit + c.value);
       expect(new Set(keys).size).toBe(6);
-      const best = Math.max(...state.draw.cards.map(cardStrength));
-      expect(cardStrength(state.draw.cards[state.draw.dealer])).toBe(best);
+      const best = Math.max(...state.draw.cards.map(cardRank));
+      expect(cardRank(state.draw.cards[state.draw.dealer])).toBe(best);
       expect(state.dealer).toBe(state.draw.dealer);
       expect(viewFor(state, 0).draw).toEqual(state.draw); // pubblica: la vedono tutti
       expect(viewFor(state, -1).draw).toEqual(state.draw); // anche chi guarda

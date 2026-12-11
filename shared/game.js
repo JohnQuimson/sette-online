@@ -36,20 +36,48 @@ const sameCard = (a, b) => a.suit === b.suit && a.value === b.value;
 
 // ---------- Creazione ----------
 
-// Il dealer della prima mano si estrae: ognuno pesca una carta dal mazzo mescolato e dà le carte chi ha la più alta
-// (a parità di valore vince il seme più alto: fiori < quadri < cuori < picche). Le carte pescate sono pubbliche.
-const SUIT_STRENGTH = { C: 0, D: 1, H: 2, S: 3 };
-/** Forza di una carta nell'estrazione: prima il valore, a parità il seme. */
-export const cardStrength = (card) => VALUES.indexOf(card.value) * 4 + SUIT_STRENGTH[card.suit];
+// Il dealer della prima mano si estrae: ognuno pesca una carta scoperta dal mazzo mescolato e dà le carte chi ha la
+// più alta (conta solo il valore). Se la più alta è pari tra due o più giocatori, **solo loro** ripescano una carta
+// ciascuno (spareggio) e vince la più alta; se sono di nuovo pari si ripete, finché ne resta uno. Le carte sono pubbliche.
 
-/** Estrae il dealer: { cards: [carta pescata da ogni posto], dealer: posto con la carta più alta }. */
+/** Valore di una carta nell'estrazione: 2 il più basso, A il più alto. Il seme non conta. */
+export const cardRank = (card) => VALUES.indexOf(card.value);
+
+/**
+ * Estrae il dealer: { cards, rounds, dealer }.
+ * `cards`: la carta pescata da ogni posto (primo giro); `rounds`: gli spareggi, ognuno [{ seat, card }] solo per chi era
+ * pari (vuoto se non serve); `dealer`: chi vince.
+ */
 export function drawDealer(playerCount, random = Math.random) {
-   const cards = shuffle(createDeck(playerCount), random).slice(0, playerCount);
-   let dealer = 0;
-   cards.forEach((card, seat) => {
-      if (cardStrength(card) > cardStrength(cards[dealer])) dealer = seat;
-   });
-   return { cards, dealer };
+   let deck = shuffle(createDeck(playerCount), random);
+   let next = playerCount;
+   const cards = deck.slice(0, playerCount);
+   const rounds = [];
+   let contenders = cards.map((card, seat) => ({ seat, card }));
+   for (;;) {
+      const top = Math.max(...contenders.map((p) => cardRank(p.card)));
+      const tied = contenders.filter((p) => cardRank(p.card) === top);
+      if (tied.length === 1) return { cards, rounds, dealer: tied[0].seat };
+      if (next + tied.length > deck.length) {
+         // il mazzo è finito (quasi impossibile): se ne mescola uno nuovo
+         deck = shuffle(createDeck(playerCount), random);
+         next = 0;
+      }
+      contenders = tied.map((p) => ({ seat: p.seat, card: deck[next++] }));
+      rounds.push(contenders);
+   }
+}
+
+/**
+ * L'estrazione come sequenza di carte da girare, nell'ordine: prima una per posto, poi gli spareggi.
+ * Ogni passo è { seat, card, round } (round 0 = primo giro). Serve all'app per mostrarla una carta alla volta.
+ */
+export function drawSteps(draw) {
+   if (!draw) return [];
+   return [
+      ...draw.cards.map((card, seat) => ({ seat, card, round: 0 })),
+      ...(draw.rounds ?? []).flatMap((round, i) => round.map((p) => ({ ...p, round: i + 1 }))),
+   ];
 }
 
 /**
@@ -65,7 +93,7 @@ export function startGame(playerCount, { firstDealer, random = Math.random } = {
       {
          playerCount,
          firstDealer: draw ? draw.dealer : firstDealer,
-         draw, // l'estrazione del dealer: { cards, dealer }, oppure null
+         draw, // l'estrazione del dealer: { cards, rounds, dealer }, oppure null
          handIndex: 0,
          totals: Array(playerCount).fill(0),
          history: [], // un elemento per mano chiusa: { bids, taken, points }
@@ -90,7 +118,7 @@ export function setupGame(playerCount) {
    return {
       phase: 'setup',
       playerCount,
-      draw: null, // l'estrazione del dealer: { cards, dealer, key }; key cresce a ogni estrazione
+      draw: null, // l'estrazione del dealer: { cards, rounds, dealer, key }; key cresce a ogni estrazione
       drawCount: 0,
       firstDealer: null,
       handIndex: 0,

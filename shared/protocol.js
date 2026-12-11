@@ -13,6 +13,7 @@ export const S = {
    LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot, addedBot, ready }], spectators: [{ id, name, cards }], phase, turnSeconds, stake, paidPlaces }
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
+   SEATS_SHUFFLED: 'seats_shuffled', // { by } — al tavolo l'host ha rimescolato i posti (arriva dopo i nuovi welcome/lobby/game)
    ERROR: 'error', // { code, message }
 };
 

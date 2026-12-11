@@ -134,7 +134,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
    place-items: center;
    padding: 12px;
    background: rgba(6, 7, 10, 0.72);
-   backdrop-filter: blur(3px);
 }
 
 .dialog {
@@ -146,7 +145,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
    gap: 12px;
    padding: 20px;
    border-radius: 24px;
-   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface) 140px);
+   background: var(--c-surface);
    border: 1px solid var(--c-line-strong);
    box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.05),

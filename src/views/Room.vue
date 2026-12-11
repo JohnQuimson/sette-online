@@ -11,6 +11,7 @@ import { seatColor, initialOf } from '@/lib/seats.js';
 import JoinForm from '@/components/JoinForm.vue';
 import { connectRoom } from '@/lib/room.js';
 import { getSavedName, saveName, isProfile, logout } from '@/lib/identity.js';
+import HistoryList from '@/components/HistoryList.vue';
 
 const props = defineProps({ code: { type: String, required: true } });
 
@@ -92,6 +93,9 @@ function handleMessage(msg) {
       timerAt.value = Date.now();
       error.value = null;
       notice.value = null;
+   } else if (msg.type === S.SEATS_SHUFFLED) {
+      seatShuffleKey.value += 1; // il tavolo fa vedere e sentire il cambio
+      flash(isHost.value ? 'Posti rimescolati' : `${msg.by} ha rimescolato i posti`);
    } else if (msg.type === S.CANCELLED) {
       game.value = null;
       timer.value = { seconds: turnSeconds.value, paused: false, remainingMs: null };
@@ -205,6 +209,8 @@ function becomePlayer() {
 
 // Il link per chi vuole solo guardare
 const spectatorUrl = computed(() => `${location.origin}/r/${props.code}?guarda=1`);
+const seatShuffleKey = ref(0); // cresce ogni volta che l'host rimescola i posti
+
 function flash(message) {
    toast.value = message;
    clearTimeout(toastTimer);
@@ -233,6 +239,20 @@ async function share() {
    }
 }
 
+// Storico delle partite, aperto dentro la stanza (senza uscire: connessione e posto restano)
+const historyOpen = ref(false);
+const historyOnlyRoom = ref(false); // false: tutte le partite; true: solo quelle di questa stanza
+const historyClose = ref(null);
+async function openHistory() {
+   historyOpen.value = true;
+   await nextTick();
+   historyClose.value?.focus();
+}
+function onHistoryKey(e) {
+   if (e.key === 'Escape' && historyOpen.value) historyOpen.value = false;
+}
+window.addEventListener('keydown', onHistoryKey);
+
 // Esce dal profilo: il dispositivo torna a chiedere chi sei
 function leaveProfile() {
    socket?.close();
@@ -241,6 +261,7 @@ function leaveProfile() {
 }
 
 onBeforeUnmount(() => {
+   window.removeEventListener('keydown', onHistoryKey);
    socket?.close();
    clearTimeout(toastTimer);
 });
@@ -253,6 +274,13 @@ onBeforeUnmount(() => {
             <router-link to="/" class="wordmark home-link" aria-label="Torna all'inizio">Sette</router-link>
             <p class="muted eyebrow">Stanza</p>
             <h1 class="code">{{ code }}</h1>
+            <button v-if="joined" type="button" class="link history-link" @click="openHistory">
+               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+                  <path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+               </svg>
+               Storico partite
+            </button>
          </div>
          <p v-if="joined && profileName" class="profile-line muted">
             Profilo: <b>{{ profileName }}</b> ·
@@ -318,6 +346,7 @@ onBeforeUnmount(() => {
             :spectators="spectators"
             :stake="stake"
             :paid-places="paidPlaces"
+            :seat-shuffle-key="seatShuffleKey"
             @deal="deal"
             @draw="drawDealer"
             @shuffle-seats="shuffleSeats"
@@ -333,6 +362,7 @@ onBeforeUnmount(() => {
             @cancel="cancelGame"
             @kick="kickPlayer"
             @reveal="showCards"
+            @history="openHistory"
          />
 
          <div v-else class="lobby">
@@ -527,6 +557,56 @@ onBeforeUnmount(() => {
          </div>
       </div>
 
+      <!-- Storico delle partite, dentro la stanza -->
+      <Teleport to="body">
+         <div v-if="historyOpen" class="history-backdrop" @click.self="historyOpen = false">
+            <section class="history-sheet" role="dialog" aria-modal="true" aria-labelledby="history-title">
+               <header class="history-head">
+                  <h2 id="history-title">Storico partite</h2>
+                  <button
+                     ref="historyClose"
+                     type="button"
+                     class="history-x"
+                     aria-label="Chiudi lo storico"
+                     @click="historyOpen = false"
+                  >
+                     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                        <path
+                           d="M6 6l12 12M18 6L6 18"
+                           stroke="currentColor"
+                           stroke-width="2.4"
+                           stroke-linecap="round"
+                        />
+                     </svg>
+                  </button>
+               </header>
+               <div class="history-filter" role="radiogroup" aria-label="Quali partite">
+                  <button
+                     type="button"
+                     role="radio"
+                     :aria-checked="!historyOnlyRoom"
+                     :class="{ on: !historyOnlyRoom }"
+                     @click="historyOnlyRoom = false"
+                  >
+                     Tutte
+                  </button>
+                  <button
+                     type="button"
+                     role="radio"
+                     :aria-checked="historyOnlyRoom"
+                     :class="{ on: historyOnlyRoom }"
+                     @click="historyOnlyRoom = true"
+                  >
+                     Stanza {{ code }}
+                  </button>
+               </div>
+               <div class="history-scroll">
+                  <HistoryList :room="historyOnlyRoom ? code : ''" />
+               </div>
+            </section>
+         </div>
+      </Teleport>
+
       <footer v-if="!game" class="signature" aria-label="Autore">© 2026 · John H. Quimson</footer>
    </main>
 </template>
@@ -541,6 +621,125 @@ onBeforeUnmount(() => {
    display: flex;
    flex-direction: column;
    gap: 16px;
+}
+
+/* ---------- Storico partite (finestra dentro la stanza) ---------- */
+
+.history-link {
+   display: inline-flex;
+   align-items: center;
+   gap: 6px;
+   margin-top: 6px;
+}
+
+.history-backdrop {
+   position: fixed;
+   inset: 0;
+   z-index: 2200;
+   display: grid;
+   grid-template-columns: minmax(0, 1fr);
+   place-items: center;
+   padding: 12px;
+   background: rgba(6, 7, 10, 0.75);
+}
+
+.history-sheet {
+   width: min(680px, 100%);
+   max-height: calc(100dvh - 24px);
+   display: flex;
+   flex-direction: column;
+   gap: 12px;
+   padding: 18px 18px 0;
+   border-radius: 24px;
+   background: var(--c-bg);
+   border: 1px solid var(--c-line-strong);
+   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6);
+}
+
+.history-head {
+   display: flex;
+   align-items: center;
+   justify-content: space-between;
+   gap: 12px;
+}
+
+.history-head h2 {
+   font-size: 1.4rem;
+   font-weight: 800;
+}
+
+.history-x {
+   display: grid;
+   place-items: center;
+   width: 44px;
+   height: 44px;
+   flex-shrink: 0;
+   border-radius: 50%;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-surface-2);
+   color: var(--c-text);
+   cursor: pointer;
+}
+
+.history-x:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 4px var(--c-focus);
+}
+
+/* Tutte | Stanza ABCD: un interruttore a due posizioni, un tocco cambia */
+.history-filter {
+   display: flex;
+   gap: 4px;
+   align-self: flex-start;
+   padding: 4px;
+   border-radius: 14px;
+   background: var(--c-inset);
+   border: 1px solid var(--c-line);
+}
+
+.history-filter button {
+   min-height: 40px;
+   padding: 0 16px;
+   border: 0;
+   border-radius: 10px;
+   background: transparent;
+   color: var(--c-muted);
+   font: inherit;
+   font-weight: 700;
+   cursor: pointer;
+}
+
+.history-filter button.on {
+   background: var(--c-surface-2);
+   color: var(--c-text);
+   box-shadow: inset 0 0 0 1px var(--c-accent-line);
+}
+
+.history-filter button:focus-visible {
+   outline: none;
+   box-shadow: 0 0 0 3px var(--c-focus);
+}
+
+.history-scroll {
+   overflow-y: auto;
+   min-height: 0;
+   padding-bottom: 18px;
+}
+
+/* telefono in orizzontale: tutta l'altezza */
+@media (max-height: 540px) {
+   .history-backdrop {
+      padding: 0;
+   }
+
+   .history-sheet {
+      width: 100%;
+      max-height: 100dvh;
+      height: 100dvh;
+      border-radius: 0;
+      padding: 10px 14px 0;
+      gap: 8px;
+   }
 }
 
 /* Durante la partita il gioco occupa tutto lo schermo, senza scorrere la pagina */
@@ -785,7 +984,7 @@ onBeforeUnmount(() => {
    width: min(100%, 440px);
    padding: 24px;
    border-radius: 24px;
-   background: linear-gradient(180deg, var(--c-surface-2), var(--c-surface) 140px);
+   background: var(--c-surface);
    border: 1px solid var(--c-accent-line);
    box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.05),

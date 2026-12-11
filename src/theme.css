@@ -61,10 +61,7 @@ body {
 }
 
 body {
-   background:
-      radial-gradient(1100px 700px at 30% -10%, rgba(42, 125, 87, 0.1), transparent 70%),
-      radial-gradient(900px 600px at 100% 110%, rgba(255, 138, 61, 0.06), transparent 65%), var(--c-bg);
-   background-attachment: fixed;
+   background: var(--c-bg);
    color: var(--c-text);
    font-family: 'Manrope', system-ui, sans-serif;
    line-height: 1.4;
@@ -126,7 +123,6 @@ h3 {
    border-color: var(--c-accent);
    color: var(--c-accent-ink);
    font-weight: 700;
-   box-shadow: 0 8px 24px rgba(255, 138, 61, 0.22);
 }
 
 .btn-primary:hover:not(:disabled) {

@@ -222,11 +222,10 @@ svg {
    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
 }
 
-/* La carta che sta vincendo: alone arancione */
+/* La carta che sta vincendo: un bordo arancione netto, niente alone */
 .card.glow {
    box-shadow:
-      0 0 0 2px var(--c-accent),
-      0 0 22px 6px rgba(255, 138, 61, 0.5),
+      0 0 0 3px var(--c-accent),
       0 8px 18px rgba(0, 0, 0, 0.45);
    transform: scale(1.08);
 }
