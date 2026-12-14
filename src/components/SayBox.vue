@@ -6,7 +6,7 @@ import { MAX_SAY_LENGTH, SAY_COOLDOWN_MS, cleanSay } from '@shared/protocol.js';
 // Una frase pronta si manda con un tocco; il testo scritto con Invio. Dopo l'invio si chiude.
 const emit = defineEmits(['say']);
 
-const QUICK = ['Muoviti!', 'Scarso!', 'Che fortuna…', 'Ben ti sta', 'Ahahah', 'Bella presa'];
+const QUICK = ['Coño!', 'Hijo de puta!', 'Putangina', 'Godo', 'Frozen', 'Lasciala', 'Prendi'];
 
 const open = ref(false);
 const text = ref('');
