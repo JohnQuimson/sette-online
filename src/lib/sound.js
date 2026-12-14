@@ -243,6 +243,12 @@ export const sound = {
    },
 
    /** I posti rimescolati dall'host: un fruscio che passa e tre note che salgono, perché se ne accorgano tutti. */
+   /** Nuvoletta di un altro giocatore: un "pop" breve, che non si confonde con il "tocca a te". */
+   pop() {
+      bell({ freq: 520, duration: 0.08, gain: 0.1 });
+      bell({ at: 0.05, freq: 880, duration: 0.12, gain: 0.08 });
+   },
+
    seatShuffle() {
       noiseHit({
          attack: 0.18,

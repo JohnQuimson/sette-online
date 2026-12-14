@@ -21,6 +21,7 @@ const props = defineProps({
    timeFraction: { type: Number, default: null }, // 0..1 del tempo rimasto a chi deve muovere (null = nessun timer)
    drawShown: { type: Number, default: 0 }, // al tavolo: quante carte dell'estrazione del dealer sono già girate
    seatShuffleKey: { type: Number, default: 0 }, // cresce quando l'host rimescola i posti: i giocatori si risiedono
+   bubbles: { type: Object, default: () => ({}) }, // nuvolette: { [posto]: { text, key } }
 });
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
@@ -50,6 +51,10 @@ const bidSide = (s) => {
    if (a < 0.75) return s.c > 0 ? 'right' : 'left';
    return s.c > 0 ? 'left' : 'right';
 };
+
+// La nuvoletta sta verso il centro del tavolo: sopra il riquadro per chi è in basso, sotto per gli altri;
+// ai lati si allinea al bordo del riquadro che guarda il tavolo, così non esce dallo schermo
+const sayClass = (s) => [s.s > 0.3 ? 'up' : 'down', s.c > 0.6 ? 'to-left' : s.c < -0.6 ? 'to-right' : 'mid'];
 
 // Prima della prima mano le carte dell'estrazione stanno scoperte davanti ai giocatori, una alla volta
 const drawing = computed(() => props.view.phase === 'setup' && !!props.view.draw);
@@ -285,6 +290,12 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                :class="{ regather }"
                :style="{ ...seatStyle(s), '--k': s.seat }"
             >
+               <span
+                  v-if="s.seat === view.dealer && view.phase !== 'finished' && dealerShown"
+                  class="dealer"
+                  title="Dealer"
+                  >D</span
+               >
                <div
                   class="chip"
                   :class="{
@@ -294,18 +305,6 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                      offline: !isOnline(s.seat),
                   }"
                >
-                  <span
-                     v-if="s.seat === view.dealer && view.phase !== 'finished' && dealerShown"
-                     class="dealer"
-                     title="Dealer"
-                     >D</span
-                  >
-                  <span
-                     v-if="isBot(s.seat)"
-                     class="bot-tag"
-                     :title="isAddedBot(s.seat) ? 'Bot: gioca il computer' : 'Espulso: gioca il computer'"
-                     >bot</span
-                  >
                   <span class="ava" :style="{ background: seatColor(s.seat) }" aria-hidden="true">{{
                      initialOf(nameOf(s.seat))
                   }}</span>
@@ -320,6 +319,12 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                      >
                         <b>{{ takenText(s.seat) }}</b> · {{ view.totals[s.seat] }} pt
                      </span>
+                     <span
+                        v-if="isBot(s.seat)"
+                        class="bot-tag"
+                        :title="isAddedBot(s.seat) ? 'Bot: gioca il computer' : 'Espulso: gioca il computer'"
+                        >bot</span
+                     >
                   </span>
                   <i
                      v-if="view.turn === s.seat && !shown && timeFraction !== null"
@@ -328,6 +333,17 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                      :style="{ transform: `scaleX(${timeFraction})` }"
                   ></i>
                </div>
+
+               <!-- Nuvoletta scritta da questo giocatore -->
+               <p
+                  v-if="bubbles[s.seat]"
+                  :key="'say' + bubbles[s.seat].key"
+                  class="say"
+                  :class="sayClass(s)"
+                  role="status"
+               >
+                  <span class="sr-only">{{ nameOf(s.seat) }}: </span>{{ bubbles[s.seat].text }}
+               </p>
 
                <!-- Quanto ha dichiarato: grande a fianco del nome finché tutti hanno dichiarato -->
                <div
@@ -365,7 +381,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 }
 
 .table {
-   --chip-w: clamp(90px, 17cqw, 176px);
+   --chip-w: clamp(90px, 18cqw, 204px);
    --chip-h: clamp(56px, 7cqw, 72px);
    --cw: clamp(34px, 7.5cqw, 92px); /* carte sul tavolo */
    --name-size: clamp(0.9rem, 1.7cqw, 1.2rem);
@@ -677,8 +693,8 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    gap: 1px;
 }
 
-/* tavolo piccolo: niente cerchio, nome e numeri centrati */
-@container (max-width: 640px) {
+/* tavolo piccolo o medio (tablet): niente cerchio, così il nome ha tutto il posto; nome e numeri centrati */
+@container (max-width: 900px) {
    .ava {
       display: none;
    }
@@ -693,16 +709,8 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
       align-items: center;
    }
 
-   /* niente cerchio: l'etichetta "bot" va in alto a sinistra, lontana dai numeri */
-   .chip:has(.bot-tag) {
-      padding-top: 14px;
-   }
-
-   .chip .bot-tag {
-      top: 3px;
-      bottom: auto;
-      left: 5px;
-      right: auto;
+   .bot-tag {
+      align-self: center;
    }
 }
 
@@ -761,36 +769,116 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    font-size: 0.9em;
 }
 
+/* "bot": una riga sua sotto i numeri, così non copre mai nome e punti */
 .bot-tag {
-   position: absolute;
-   bottom: 8px;
-   right: 6px;
+   align-self: flex-start;
+   margin-top: 2px;
    padding: 0 6px;
    border-radius: 999px;
    background: var(--c-surface-2);
    color: var(--c-muted);
    font-size: 0.6rem;
    font-weight: 700;
+   line-height: 1.5;
    letter-spacing: 0.04em;
    text-transform: uppercase;
 }
 
-/* la fiche del dealer: bianca con il bordo tratteggiato rosso */
+/* la fiche del dealer: bianca con il bordo tratteggiato rosso, sull'angolo in alto a destra del riquadro
+   (fuori dal riquadro, così non copre mai il nome) */
 .dealer {
    position: absolute;
-   top: 3px;
-   right: 4px;
-   width: 20px;
-   height: 20px;
+   top: -9px;
+   right: -9px;
+   width: 22px;
+   height: 22px;
    border-radius: 50%;
    background: #f7f5ef;
    color: #121316;
    border: 2.5px dashed #c8102e;
-   font-size: 0.62rem;
+   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+   font-size: 0.66rem;
    font-weight: 800;
    display: grid;
    place-items: center;
-   z-index: 1;
+   z-index: 2;
+}
+
+/* Nuvoletta: bianca con la punta verso il riquadro di chi l'ha scritta */
+.say {
+   position: absolute;
+   z-index: 6;
+   width: max-content;
+   max-width: min(230px, 46cqw);
+   margin: 0;
+   padding: 7px 12px;
+   border-radius: 14px;
+   background: #fbfaf6;
+   color: #15171c;
+   font-size: clamp(0.8rem, 1.5cqw, 0.95rem);
+   font-weight: 700;
+   line-height: 1.25;
+   overflow-wrap: anywhere;
+   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+   pointer-events: none;
+   animation: say-pop 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+
+.say::after {
+   content: '';
+   position: absolute;
+   width: 12px;
+   height: 12px;
+   background: inherit;
+   rotate: 45deg;
+}
+
+.say.up {
+   bottom: calc(100% + 12px);
+}
+
+.say.down {
+   top: calc(100% + 12px);
+}
+
+.say.up::after {
+   bottom: -5px;
+}
+
+.say.down::after {
+   top: -5px;
+}
+
+.say.mid {
+   left: 50%;
+   translate: -50% 0;
+}
+
+.say.mid::after {
+   left: calc(50% - 6px);
+}
+
+.say.to-left {
+   right: 0;
+}
+
+.say.to-left::after {
+   right: 22px;
+}
+
+.say.to-right {
+   left: 0;
+}
+
+.say.to-right::after {
+   left: 22px;
+}
+
+@keyframes say-pop {
+   from {
+      transform: scale(0.6);
+      opacity: 0;
+   }
 }
 
 /* La dichiarazione appena fatta, in grande */

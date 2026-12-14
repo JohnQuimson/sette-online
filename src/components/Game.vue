@@ -13,6 +13,7 @@ import KickDialog from './KickDialog.vue';
 import SpectatorHands from './SpectatorHands.vue';
 import MoneySettings from './MoneySettings.vue';
 import SuitIcon from './SuitIcon.vue';
+import SayBox from './SayBox.vue';
 import { formatMoney } from '@/lib/money.js';
 import { seatColor, initialOf } from '@/lib/seats.js';
 
@@ -33,9 +34,11 @@ const props = defineProps({
    stake: { type: Number, default: 0 }, // partita a soldi: quota a testa in euro (0 = non a soldi)
    paidPlaces: { type: Number, default: 1 }, // partita a soldi: 1 = vince solo il primo, 2 = anche il secondo
    seatShuffleKey: { type: Number, default: 0 }, // cresce quando l'host rimescola i posti
+   bubbles: { type: Object, default: () => ({}) }, // nuvolette al tavolo: { [posto]: { text, key } }
 });
 const emit = defineEmits([
    'history',
+   'say',
    'deal',
    'bid',
    'play',
@@ -871,6 +874,7 @@ onBeforeUnmount(() => {
             :time-fraction="paused ? null : timeFraction"
             :draw-shown="drawShown"
             :seat-shuffle-key="seatShuffleKey"
+            :bubbles="bubbles"
          >
             <div v-if="paused" class="overlay" role="status">
                <p class="overlay-title">Partita in pausa</p>
@@ -900,6 +904,9 @@ onBeforeUnmount(() => {
                <router-link to="/" class="link">Torna all'inizio</router-link>
             </section>
          </PokerTable>
+
+         <!-- Nuvolette: solo chi gioca (chi guarda le legge e basta) -->
+         <SayBox v-if="!view.spectator" @say="emit('say', $event)" />
 
          <!-- Riepilogo di fine mano, classifica finale, espulsioni -->
          <HandSummary
@@ -1590,10 +1597,9 @@ onBeforeUnmount(() => {
    border-radius: 4px;
    background: #fff;
    color: #111214;
-   font-family: 'Card Index', Georgia, serif;
-   font-stretch: 62%;
-   font-weight: 700;
-   font-size: 1rem;
+   font-weight: 800;
+   font-size: 0.9rem;
+   letter-spacing: -0.04em;
    line-height: 1;
 }
 

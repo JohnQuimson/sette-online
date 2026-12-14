@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
+import { sound } from '@/lib/sound.js';
 import { useRoute } from 'vue-router';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
 import { S, C, ERRORS, cleanName } from '@shared/protocol.js';
@@ -93,6 +94,9 @@ function handleMessage(msg) {
       timerAt.value = Date.now();
       error.value = null;
       notice.value = null;
+   } else if (msg.type === S.SAID) {
+      showBubble(msg.seat, msg.text);
+      if (msg.seat !== mySeat.value) sound.pop();
    } else if (msg.type === S.SEATS_SHUFFLED) {
       seatShuffleKey.value += 1; // il tavolo fa vedere e sentire il cambio
       flash(isHost.value ? 'Posti rimescolati' : `${msg.by} ha rimescolato i posti`);
@@ -211,6 +215,23 @@ function becomePlayer() {
 const spectatorUrl = computed(() => `${location.origin}/r/${props.code}?guarda=1`);
 const seatShuffleKey = ref(0); // cresce ogni volta che l'host rimescola i posti
 
+// Nuvolette al tavolo: { [posto]: { text, key } }. Restano qualche secondo (di più se il testo è lungo), poi spariscono.
+const bubbles = ref({});
+const bubbleTimers = {};
+let bubbleKey = 0;
+function showBubble(seat, text) {
+   bubbles.value = { ...bubbles.value, [seat]: { text, key: ++bubbleKey } };
+   clearTimeout(bubbleTimers[seat]);
+   bubbleTimers[seat] = setTimeout(
+      () => {
+         const { [seat]: _gone, ...rest } = bubbles.value;
+         bubbles.value = rest;
+      },
+      Math.min(7000, 3200 + text.length * 60),
+   );
+}
+const say = (text) => send({ type: C.SAY, text });
+
 function flash(message) {
    toast.value = message;
    clearTimeout(toastTimer);
@@ -264,6 +285,7 @@ onBeforeUnmount(() => {
    window.removeEventListener('keydown', onHistoryKey);
    socket?.close();
    clearTimeout(toastTimer);
+   Object.values(bubbleTimers).forEach(clearTimeout);
 });
 </script>
 
@@ -347,6 +369,8 @@ onBeforeUnmount(() => {
             :stake="stake"
             :paid-places="paidPlaces"
             :seat-shuffle-key="seatShuffleKey"
+            :bubbles="bubbles"
+            @say="say"
             @deal="deal"
             @draw="drawDealer"
             @shuffle-seats="shuffleSeats"

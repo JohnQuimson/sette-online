@@ -12,6 +12,8 @@ import {
    MAX_SPECTATORS,
    cleanName,
    cleanStake,
+   cleanSay,
+   SAY_COOLDOWN_MS,
    isValidRoomCode,
 } from '../shared/protocol.js';
 import {
@@ -217,10 +219,24 @@ export class Room extends Server {
       if (msg.type === C.KICK) return this.kick(conn, player, msg);
       if (msg.type === C.SHOW_CARDS) return this.showCards(conn, player, msg);
       if (msg.type === C.ADD_BOT) return this.addBot(conn, player);
+      if (msg.type === C.SAY) return this.say(conn, player, msg);
       return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non previsto.');
    }
 
    // ---------- azioni ----------
+
+   /** Nuvoletta al tavolo: arriva a tutti (spettatori compresi) e non si salva. */
+   say(conn, player, msg) {
+      if (this.state.phase !== 'playing' || !this.state.game) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Le nuvolette si scrivono al tavolo.');
+      }
+      const text = cleanSay(msg.text);
+      if (!text) return this.deny(conn, ERRORS.BAD_REQUEST, 'Scrivi qualcosa.');
+      const now = Date.now();
+      if (now - (conn.state?.saidAt ?? 0) < SAY_COOLDOWN_MS) return; // troppo veloce: si ignora in silenzio
+      conn.setState({ ...conn.state, saidAt: now });
+      this.broadcast(JSON.stringify({ type: S.SAID, seat: player.seat, text }));
+   }
 
    /** L'host porta tutti al tavolo: prima i posti e il dealer, poi la prima mano. */
    async start(conn, player) {

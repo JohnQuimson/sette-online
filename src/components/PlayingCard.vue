@@ -1,12 +1,13 @@
 <script setup>
 import { computed } from 'vue';
 import { SUIT_SYMBOLS } from '@shared/cards.js';
-import { SUIT_PATHS, COURT_PATHS, PIPS } from '@/lib/suits.js';
+import { SUIT_PATHS } from '@/lib/suits.js';
 
 // Solo aspetto: tocchi e trascinamenti li gestisce chi la usa. La larghezza arriva dalla variabile CSS --cw
 // (così lo stesso componente va bene nella mano, sul tavolo e per la briscola).
-// Carta da poker classica: bianca, indici negli angoli, semi disposti come sulle carte vere, figure con il loro segno
-// (corona, diadema, berretto). Quando è piccola (sul tavolo del telefono) mostra solo valore e seme in grande.
+// Carta minimale (proposta A del mockup): bianca, valore e seme piccolo nell'angolo in alto a sinistra, un solo seme
+// grande in basso a destra. Niente semi disposti né segni sulle figure. Quando è piccola (sul tavolo del telefono)
+// mostra solo valore e seme in grande al centro.
 const props = defineProps({
    card: { type: Object, default: null }, // { suit, value }; senza carta si vede il dorso (il mazzo)
    glow: { type: Boolean, default: false }, // la carta che sta vincendo la presa
@@ -17,38 +18,16 @@ const props = defineProps({
 const red = computed(() => props.card?.suit === 'H' || props.card?.suit === 'D');
 const label = computed(() => (props.card ? `${props.card.value} ${SUIT_SYMBOLS[props.card.suit]}` : 'Mazzo'));
 const suit = computed(() => (props.card ? SUIT_PATHS[props.card.suit] : ''));
-const court = computed(() => (props.card ? (COURT_PATHS[props.card.value] ?? null) : null));
-const ace = computed(() => props.card?.value === 'A');
-const pips = computed(() => (props.card ? (PIPS[props.card.value] ?? []) : []));
 </script>
 
 <template>
    <span class="card" :class="{ red, glow, dim, back: !card }" role="img" :aria-label="label">
       <template v-if="card">
-         <span v-for="corner in ['tl', 'br']" :key="corner" class="idx" :class="corner" aria-hidden="true">
+         <span class="idx" aria-hidden="true">
             <span class="v">{{ card.value }}</span>
             <svg viewBox="0 0 100 100"><path :d="suit" /></svg>
          </span>
-
-         <span class="body" aria-hidden="true">
-            <svg
-               v-for="(p, i) in pips"
-               :key="i"
-               class="pip"
-               :class="{ flip: p[1] > 50 }"
-               :style="{ left: p[0] + '%', top: p[1] + '%' }"
-               viewBox="0 0 100 100"
-            >
-               <path :d="suit" />
-            </svg>
-            <svg v-if="ace" class="ace" :class="{ spade: card.suit === 'S' }" viewBox="0 0 100 100">
-               <path :d="suit" />
-            </svg>
-            <template v-if="court">
-               <svg class="emblem" viewBox="0 0 100 100"><path :d="court" /></svg>
-               <svg class="emblem-suit" viewBox="0 0 100 100"><path :d="suit" /></svg>
-            </template>
-         </span>
+         <svg class="big" viewBox="0 0 100 100" aria-hidden="true"><path :d="suit" /></svg>
 
          <!-- carta piccola: solo valore e seme, grandi -->
          <span class="mini" aria-hidden="true">
@@ -98,90 +77,37 @@ svg {
    fill: currentColor;
 }
 
-/* ---------- indici negli angoli ---------- */
+/* ---------- indice in alto a sinistra e seme grande in basso a destra ---------- */
 
 .idx {
    position: absolute;
-   width: 18cqw;
+   left: 9cqw;
+   top: 8cqw;
    display: flex;
    flex-direction: column;
    align-items: center;
-   gap: 1.5cqw;
-   line-height: 0.9;
-}
-
-.idx.tl {
-   left: 3.5cqw;
-   top: 5cqw;
-}
-
-.idx.br {
-   right: 3.5cqw;
-   bottom: 5cqw;
-   transform: rotate(180deg);
+   gap: 4cqw;
+   line-height: 1;
 }
 
 .v {
-   font-family: 'Card Index', 'Roboto Serif Variable', Georgia, serif;
-   font-stretch: 62%;
-   font-weight: 700;
-   font-size: 23cqw;
+   font-family: 'Manrope', system-ui, sans-serif;
+   font-weight: 800;
+   font-size: 30cqw;
    letter-spacing: -0.04em;
 }
 
 .idx svg {
-   width: 13cqw;
-   height: 13cqw;
+   width: 20cqw;
+   height: 20cqw;
 }
 
-/* ---------- centro: semi, asso, figure ---------- */
-
-.body {
+.big {
    position: absolute;
-   inset: 0;
-}
-
-.pip,
-.ace,
-.emblem,
-.emblem-suit {
-   position: absolute;
-   translate: -50% -50%;
-}
-
-.pip {
-   width: 19cqw;
-   height: 19cqw;
-}
-
-.pip.flip {
-   rotate: 180deg;
-}
-
-.ace {
-   left: 50%;
-   top: 50%;
-   width: 42cqw;
-   height: 42cqw;
-}
-
-.ace.spade {
-   width: 62cqw;
-   height: 62cqw;
-}
-
-.emblem {
-   left: 50%;
-   top: 46%;
-   width: 56cqw;
-   height: 56cqw;
-}
-
-.emblem-suit {
-   left: 50%;
-   top: 72%;
-   width: 16cqw;
-   height: 16cqw;
+   right: 10cqw;
+   bottom: 10cqw;
+   width: 46cqw;
+   height: 46cqw;
 }
 
 .mini {
@@ -191,7 +117,7 @@ svg {
 /* Carta piccola: i semi sarebbero puntini, quindi valore e seme in grande al centro */
 @container (max-width: 54px) {
    .idx,
-   .body {
+   .big {
       display: none;
    }
 

@@ -14,6 +14,7 @@ export const S = {
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    SEATS_SHUFFLED: 'seats_shuffled', // { by } — al tavolo l'host ha rimescolato i posti (arriva dopo i nuovi welcome/lobby/game)
+   SAID: 'said', // { seat, text } — un giocatore al tavolo ha scritto una nuvoletta (non si salva: chi non c'era non la vede)
    ERROR: 'error', // { code, message }
 };
 
@@ -36,6 +37,7 @@ export const C = {
    //                          iniziata al suo posto gioca un bot)
    ADD_BOT: 'add_bot', // {} — solo l'host, in sala d'attesa: aggiunge un giocatore bot (si toglie con KICK)
    RENAME: 'rename', // { name } — in sala d'attesa, giocatori e spettatori: cambia il proprio nome (a partita iniziata no)
+   SAY: 'say', // { text } — un giocatore al tavolo scrive una nuvoletta accanto al suo nome (max MAX_SAY_LENGTH caratteri)
    SHOW_CARDS: 'show_cards', // { spectator: id, on: boolean } — solo l'host: uno spettatore vede (o smette di vedere) le mani di tutti
 };
 
@@ -71,6 +73,21 @@ export const isValidRoomCode = (code) =>
    [...code].every((ch) => ROOM_CODE_ALPHABET.includes(ch));
 
 export const MAX_NAME_LENGTH = 20;
+
+/** Nuvolette al tavolo: lunghezza massima e attesa minima tra due messaggi dello stesso giocatore. */
+export const MAX_SAY_LENGTH = 60;
+export const SAY_COOLDOWN_MS = 1200;
+
+/** Il testo di una nuvoletta: una riga sola, spazi compattati, al massimo MAX_SAY_LENGTH caratteri; '' se vuoto. */
+export function cleanSay(text) {
+   return [
+      ...String(text ?? '')
+         .replace(/\s+/g, ' ')
+         .trim(),
+   ]
+      .slice(0, MAX_SAY_LENGTH)
+      .join('');
+}
 
 /** Quanti spettatori al massimo in una stanza. */
 export const MAX_SPECTATORS = 20;

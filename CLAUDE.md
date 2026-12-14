@@ -264,6 +264,16 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    ([sound.js](src/lib/sound.js), sintetizzati con `noiseHit`): mescolata a riffle (scatti carta per carta che accelerano e
    rallentano, il "ponte", due volte, e il mazzo battuto sul panno), carta data = strisciata che parte dal mazzo + tocco
    attutito all'arrivo (`deal(land)`).
+   **Carte minimali, nuvolette, tablet** (15/12): le carte ora sono la **proposta A** della tavola "Carte minimali" del canvas
+   ([PlayingCard.vue](src/components/PlayingCard.vue)): bianche, valore (Manrope 800) e seme piccolo nell'angolo in alto a
+   sinistra, un solo seme grande in basso a destra; niente semi disposti né segni sulle figure (`PIPS` e `COURT_PATHS` in
+   `suits.js` non si usano più). **Nuvolette** ([SayBox.vue](src/components/SayBox.vue), fumetto in basso a sinistra del
+   tavolo, solo giocatori): frasi pronte con un tocco o testo libero con Invio (`C.SAY { text }`, `cleanSay` in
+   `protocol.js`, max 60 caratteri, una ogni 1,2 s per connessione); il server le gira a tutti (`S.SAID { seat, text }`)
+   senza salvarle; la nuvoletta compare accanto al riquadro di chi l'ha scritta per 3–7 s, con un "pop" (`sound.pop`) per gli
+   altri. **Tablet**: la "D" del dealer sta fuori dal riquadro (sull'angolo in alto a destra), "BOT" ha una riga sua,
+   sotto i 900px di tavolo niente iniziale nel riquadro (il nome ha tutto il posto), la mano lascia 28px per il ventaglio e
+   su tablet in verticale "Ordina carte" sta sopra la mano.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

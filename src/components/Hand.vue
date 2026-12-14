@@ -145,7 +145,8 @@ function key(event, card) {
    /* carte grandi su PC e tablet; si restringono per stare in una riga (7 carte su 375px) e non rubare
       troppa altezza al tavolo sugli schermi bassi */
    --gap: clamp(6px, 1.2cqw, 12px);
-   --cw: min(104px, 15dvh, calc((100cqw - var(--gap) * (var(--n) - 1)) / var(--n)));
+   /* 28px di margine: le carte ai lati, ruotate a ventaglio, non escono dallo schermo */
+   --cw: min(104px, 15dvh, calc((100cqw - 28px - var(--gap) * (var(--n) - 1)) / var(--n)));
    display: flex;
    justify-content: center;
    gap: var(--gap);
@@ -167,6 +168,20 @@ function key(event, card) {
    font-size: 0.75rem;
    font-weight: 600;
    cursor: pointer;
+}
+
+/* Quando le carte riempiono tutta la larghezza (tablet in verticale) "Ordina carte" coprirebbe l'ultima carta:
+   si sposta sopra la mano. Sugli schermi bassi (telefono in orizzontale) le carte sono piccole e non serve. */
+@media (min-height: 600px) {
+   @container (max-width: 820px) {
+      .hand {
+         padding-top: 44px;
+      }
+
+      .sort-btn {
+         top: 0;
+      }
+   }
 }
 
 .sort-btn:hover {
