@@ -274,6 +274,10 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    altri. **Tablet**: la "D" del dealer sta fuori dal riquadro (sull'angolo in alto a destra), "BOT" ha una riga sua,
    sotto i 900px di tavolo niente iniziale nel riquadro (il nome ha tutto il posto), la mano lascia 28px per il ventaglio e
    su tablet in verticale "Ordina carte" sta sopra la mano.
+   **Risultati finali** (20/12): la classifica ha solo #, giocatore, punti e centrate (tolte Prese, Turno migliore e
+   Turno peggiore); niente frase sotto "Andamento dei punti"; niente "Torna al tavolo" (si chiude con Esc). L'host ha
+   **"Torna alla stanza"** (prima "Nuova partita", stesso `C.CANCEL`), gli altri leggono "Aspettiamo che X torni alla
+   stanza"; il link è **"Torna in Home"** (prima "Torna all'inizio"). Uguale nel riquadro "Partita finita" sul tavolo.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

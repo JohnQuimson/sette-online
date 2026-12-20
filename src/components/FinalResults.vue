@@ -135,8 +135,6 @@ onBeforeUnmount(() => {
    window.removeEventListener('keydown', onKey);
    narrowQuery.removeEventListener('change', onNarrow);
 });
-
-const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} (turno ${best.handIndex + 1})` : '–');
 </script>
 
 <template>
@@ -176,9 +174,6 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
                            <th scope="col" class="l">Giocatore</th>
                            <th scope="col">Punti</th>
                            <th scope="col" title="Dichiarazioni centrate">Centrate</th>
-                           <th scope="col">Prese</th>
-                           <th scope="col" class="extra">Turno migliore</th>
-                           <th scope="col" class="extra">Turno peggiore</th>
                         </tr>
                      </thead>
                      <tbody>
@@ -190,9 +185,6 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
                            </th>
                            <td class="pts">{{ r.points }}</td>
                            <td>{{ statOf(r.seat).exact }}/{{ statOf(r.seat).hands }}</td>
-                           <td>{{ statOf(r.seat).taken }}</td>
-                           <td class="extra">{{ handText(statOf(r.seat).best) }}</td>
-                           <td class="extra">{{ handText(statOf(r.seat).worst) }}</td>
                         </tr>
                      </tbody>
                   </table>
@@ -202,9 +194,6 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
             <!-- Andamento dei punti -->
             <section class="block-section" aria-labelledby="chart-title">
                <h3 id="chart-title">Andamento dei punti</h3>
-               <p class="muted hint">
-                  Punti totali dopo ogni turno. Passa il dito o il mouse sul grafico per i dettagli.
-               </p>
 
                <div class="chart" @pointerleave="hover = null">
                   <svg
@@ -311,11 +300,10 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
                   class="btn btn-primary btn-lg"
                   @click="emit('new-game')"
                >
-                  Nuova partita
+                  Torna alla stanza
                </button>
-               <p v-else class="muted wait">Aspettiamo che {{ nameOf(0) }} avvii una nuova partita.</p>
-               <button type="button" class="link" @click="emit('close')">Torna al tavolo</button>
-               <router-link to="/" class="link">Torna all'inizio</router-link>
+               <p v-else class="muted wait">Aspettiamo che {{ nameOf(0) }} torni alla stanza.</p>
+               <router-link to="/" class="link">Torna in Home</router-link>
             </footer>
          </div>
       </div>
@@ -499,11 +487,6 @@ const handText = (best) => (best ? `${best.points > 0 ? '+' : ''}${best.points} 
    letter-spacing: 0.12em;
    text-transform: uppercase;
    color: var(--c-muted);
-}
-
-.hint {
-   margin: -4px 0 8px;
-   font-size: 0.85rem;
 }
 
 .scroll {
@@ -721,10 +704,6 @@ svg {
    .block-section {
       padding: 14px 10px 12px;
       border-radius: 18px;
-   }
-
-   .rank .extra {
-      display: none;
    }
 
    .rank th,

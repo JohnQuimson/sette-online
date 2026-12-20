@@ -898,10 +898,10 @@ onBeforeUnmount(() => {
                <h2 id="final-title" class="overlay-title">Partita finita</h2>
                <button type="button" class="btn btn-lg" @click="finalOpen = true">Risultati completi</button>
                <button v-if="isHost" type="button" class="btn btn-primary btn-lg" @click="emit('cancel')">
-                  Nuova partita
+                  Torna alla stanza
                </button>
-               <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} avvii una nuova partita.</p>
-               <router-link to="/" class="link">Torna all'inizio</router-link>
+               <p v-else class="muted">Aspettiamo che {{ nameOf(0) }} torni alla stanza.</p>
+               <router-link to="/" class="link">Torna in Home</router-link>
             </section>
          </PokerTable>
 
