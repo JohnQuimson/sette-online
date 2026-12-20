@@ -278,6 +278,28 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    Turno peggiore); niente frase sotto "Andamento dei punti"; niente "Torna al tavolo" (si chiude con Esc). L'host ha
    **"Torna alla stanza"** (prima "Nuova partita", stesso `C.CANCEL`), gli altri leggono "Aspettiamo che X torni alla
    stanza"; il link è **"Torna in Home"** (prima "Torna all'inizio"). Uguale nel riquadro "Partita finita" sul tavolo.
+   **Colonna piena su PC, parole della chat, altro dispositivo** (20/12): su schermo largo (`roomy` in `Game.vue`, stessa
+   condizione della disposizione di base: orizzontale, almeno 600×541) la colonna destra è più larga e scorre; ha tre schede
+   **Tabellone · Classifica · Chat**: la classifica sta **nella colonna** (stato `rankDock`, localStorage `sette-rank-dock`,
+   di base aperta) e la chat è sempre aperta in fondo con le parole come pulsanti ([SayBox.vue](src/components/SayBox.vue)
+   `inline`; `sette-chat-open`). Su telefono e in verticale restano il pannello sopra il tavolo (`rankPanel`,
+   `sette-rank-open`, stati separati così girando il tablet non copre il tavolo) e il fumetto flottante. L'azione del momento
+   non si schiaccia mai (la colonna scorre). **Parole della chat**: ognuno ha le sue, salvate sul dispositivo
+   ([src/lib/quickWords.js](src/lib/quickWords.js), `sette-quick-words`, max 16, quelle iniziali sono quelle scelte da John);
+   si gestiscono in [QuickWordsDialog.vue](src/components/QuickWordsDialog.vue) (aggiungi, sposta, togli, "Rimetti quelle
+   iniziali"), aperta da "Parole della chat" in sala d'attesa, dall'ingranaggio e da "Modifica" nella chat. **Continuare da un
+   altro dispositivo** (anche a partita iniziata): il giocatore chiede un codice (`C.LINK_CODE` → `S.LINK_CODE { code,
+   expiresAt }`: 6 cifre, vale 10 minuti, una volta sola, `state.links`), dall'ingranaggio "Gioca da un altro dispositivo" o
+   da "Altro dispositivo" in sala d'attesa ([LinkDeviceDialog.vue](src/components/LinkDeviceDialog.vue), anche come link
+   `/r/CODICE?codice=123456`). Sull'altro dispositivo, nel modulo d'ingresso, "Stai già giocando da un altro dispositivo?"
+   e il codice: il client si collega con `link=`, il server risponde `S.ADOPT { token, name }` e da lì quel dispositivo usa
+   il token del giocatore (`adoptIdentity`), quindi rientra sempre al suo posto; se lo stava giocando un bot, torna lui.
+   Codice sbagliato o scaduto: `ERRORS.BAD_LINK`; dopo 8 errori la stanza cancella tutti i codici. Il primo dispositivo
+   resta collegato. Altre rifiniture: niente più "Tocca a te" grande a tutto schermo (restano campanello, bordo e scritta in
+   alto); mentre volano le carte la barra dice "Si danno le carte…"; riquadri "prese 0/1 · 12 pt" (prima della dichiarazione
+   solo i punti; "prese" sparisce sui tavoli piccoli); sul telefono in verticale le carte giocate stanno lontane da briscola
+   e mazzo; tabellone con colonne uguali; sala d'attesa: "Non pronto", nomi che non si spezzano a metà, su telefono
+   Pronto/Avvia fissi in fondo; tablet in verticale con la striscia sotto il tavolo su una riga.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

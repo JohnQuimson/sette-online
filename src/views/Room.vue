@@ -1,9 +1,9 @@
 <script setup>
 import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
 import { sound } from '@/lib/sound.js';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
-import { S, C, ERRORS, cleanName } from '@shared/protocol.js';
+import { S, C, ERRORS, cleanName, isLinkCode } from '@shared/protocol.js';
 import { formatMoney } from '@/lib/money.js';
 import Game from '@/components/Game.vue';
 import TimerSelect from '@/components/TimerSelect.vue';
@@ -11,14 +11,24 @@ import MoneySettings from '@/components/MoneySettings.vue';
 import { seatColor, initialOf } from '@/lib/seats.js';
 import JoinForm from '@/components/JoinForm.vue';
 import { connectRoom } from '@/lib/room.js';
-import { getSavedName, saveName, isProfile, logout } from '@/lib/identity.js';
+import { getSavedName, saveName, isProfile, logout, adoptIdentity } from '@/lib/identity.js';
+import LinkDeviceDialog from '@/components/LinkDeviceDialog.vue';
+import QuickWordsDialog from '@/components/QuickWordsDialog.vue';
 import HistoryList from '@/components/HistoryList.vue';
 
 const props = defineProps({ code: { type: String, required: true } });
 
 // Il link "per guardare" ha ?guarda=1: si entra senza giocare
 const route = useRoute();
+const router = useRouter();
 const wantsSpectate = ref(route.query.guarda !== undefined);
+
+// Continuare da un altro dispositivo: il link (o il modulo d'ingresso) porta un codice di 6 cifre
+const pendingLink = ref(isLinkCode(route.query.codice) ? route.query.codice : null);
+const linkError = ref('');
+const linkOpen = ref(false); // finestra "Gioca da un altro dispositivo" (dà il codice)
+const linkInfo = ref(null); // { code, expiresAt } appena arrivato dal server
+const wordsOpen = ref(false); // finestra "Parole della chat"
 
 const nameInput = ref(getSavedName());
 const joined = ref(false);
@@ -94,6 +104,15 @@ function handleMessage(msg) {
       timerAt.value = Date.now();
       error.value = null;
       notice.value = null;
+   } else if (msg.type === S.ADOPT) {
+      // entrato con il codice: da ora questo dispositivo è quel giocatore (anche dopo una riconnessione)
+      adoptIdentity({ token: msg.token, name: msg.name });
+      myName.value = msg.name;
+      pendingLink.value = null;
+      linkError.value = '';
+      if (route.query.codice !== undefined) router.replace({ query: { ...route.query, codice: undefined } });
+   } else if (msg.type === S.LINK_CODE) {
+      linkInfo.value = { code: msg.code, expiresAt: msg.expiresAt };
    } else if (msg.type === S.SAID) {
       showBubble(msg.seat, msg.text);
       if (msg.seat !== mySeat.value) sound.pop();
@@ -107,7 +126,11 @@ function handleMessage(msg) {
    } else if (msg.type === S.ERROR) {
       if (msg.code === ERRORS.KICKED) kicked.value = true;
       else if (msg.code === ERRORS.NOT_FOUND) notFound.value = true;
-      else error.value = msg.message;
+      else if (msg.code === ERRORS.BAD_LINK) {
+         linkError.value = msg.message;
+         pendingLink.value = null;
+         joined.value = false; // si torna al modulo d'ingresso, con il campo del codice
+      } else error.value = msg.message;
    }
 }
 
@@ -167,7 +190,10 @@ function connect(name, watching) {
    status.value = 'connecting';
    spectator.value = watching;
    myName.value = name;
-   socket = connectRoom(props.code, () => myName.value, handleMessage, { spectator: watching });
+   socket = connectRoom(props.code, () => myName.value, handleMessage, {
+      spectator: watching,
+      link: () => pendingLink.value,
+   });
    socket.addEventListener('open', () => (status.value = 'open'));
    socket.addEventListener('close', (event) => {
       status.value = 'closed';
@@ -175,6 +201,27 @@ function connect(name, watching) {
       if (event.code === 4000) socket.close();
    });
 }
+
+// Entra con il codice preso da un altro dispositivo: il server ci dà token e nome di quel giocatore
+function useLink(code) {
+   socket?.close();
+   pendingLink.value = code;
+   linkError.value = '';
+   joined.value = true;
+   game.value = null;
+   connect(cleanName(getSavedName()) || 'Giocatore', false);
+}
+
+// "Gioca da un altro dispositivo": il server dà un codice valido 10 minuti
+function openLinkDevice() {
+   linkInfo.value = null;
+   linkOpen.value = true;
+   send({ type: C.LINK_CODE });
+}
+const newLinkCode = () => {
+   linkInfo.value = null;
+   send({ type: C.LINK_CODE });
+};
 
 // Cambiare nome: solo in sala d'attesa (il server rifiuta a partita iniziata)
 async function startRename() {
@@ -246,8 +293,9 @@ async function copySpectatorLink() {
    }
 }
 
-// Se il nome c'è già (stesso dispositivo), si entra subito
-if (cleanName(nameInput.value)) join(nameInput.value);
+// Con un codice da un altro dispositivo si entra subito con quello; se il nome c'è già (stesso dispositivo), pure
+if (pendingLink.value) useLink(pendingLink.value);
+else if (cleanName(nameInput.value)) join(nameInput.value);
 
 // Invita amici: copia il link e basta (niente finestra di condivisione)
 async function share() {
@@ -296,13 +344,63 @@ onBeforeUnmount(() => {
             <router-link to="/" class="wordmark home-link" aria-label="Torna all'inizio">Sette</router-link>
             <p class="muted eyebrow">Stanza</p>
             <h1 class="code">{{ code }}</h1>
-            <button v-if="joined" type="button" class="link history-link" @click="openHistory">
-               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
-                  <path d="M12 7v5l3.2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-               </svg>
-               Storico partite
-            </button>
+            <div v-if="joined" class="head-links">
+               <button type="button" class="link history-link" @click="openHistory">
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                     <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+                     <path
+                        d="M12 7v5l3.2 2"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                     />
+                  </svg>
+                  Storico partite
+               </button>
+               <button type="button" class="link history-link" @click="wordsOpen = true">
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                     <path
+                        d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linejoin="round"
+                     />
+                  </svg>
+                  Parole della chat
+               </button>
+               <button
+                  v-if="!spectator && mySeat !== null"
+                  type="button"
+                  class="link history-link"
+                  @click="openLinkDevice"
+               >
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                     <rect
+                        x="3"
+                        y="4"
+                        width="11"
+                        height="16"
+                        rx="2"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                     />
+                     <rect
+                        x="15"
+                        y="9"
+                        width="6"
+                        height="11"
+                        rx="1.5"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                     />
+                  </svg>
+                  Altro dispositivo
+               </button>
+            </div>
          </div>
          <p v-if="joined && profileName" class="profile-line muted">
             Profilo: <b>{{ profileName }}</b> ·
@@ -331,6 +429,9 @@ onBeforeUnmount(() => {
          v-if="!joined"
          :initial-name="nameInput"
          :spectate-only="wantsSpectate"
+         :initial-code="route.query.codice && isLinkCode(route.query.codice) ? route.query.codice : ''"
+         :link-error="linkError"
+         @link="useLink"
          @join="join"
          @play-instead="wantsSpectate = false"
       />
@@ -387,6 +488,8 @@ onBeforeUnmount(() => {
             @kick="kickPlayer"
             @reveal="showCards"
             @history="openHistory"
+            @words="wordsOpen = true"
+            @link-device="openLinkDevice"
          />
 
          <div v-else class="lobby">
@@ -428,7 +531,7 @@ onBeforeUnmount(() => {
                         <span class="role">{{ roleText(p) }}</span>
                      </span>
                      <span v-if="p.ready && !p.bot" class="pill ready">Pronto</span>
-                     <span v-else-if="!p.bot" class="pill wait">Non ancora</span>
+                     <span v-else-if="!p.bot" class="pill wait">Non pronto</span>
 
                      <!-- Un bot si toglie con un tocco (si può sempre rimettere) -->
                      <button v-if="isHost && p.addedBot" type="button" class="link kick" @click="kickPlayer(p.seat)">
@@ -581,6 +684,16 @@ onBeforeUnmount(() => {
          </div>
       </div>
 
+      <!-- Parole della chat rapida e passaggio a un altro dispositivo -->
+      <QuickWordsDialog v-if="wordsOpen" @close="wordsOpen = false" />
+      <LinkDeviceDialog
+         v-if="linkOpen"
+         :room-code="code"
+         :info="linkInfo"
+         @renew="newLinkCode"
+         @close="linkOpen = false"
+      />
+
       <!-- Storico delle partite, dentro la stanza -->
       <Teleport to="body">
          <div v-if="historyOpen" class="history-backdrop" @click.self="historyOpen = false">
@@ -649,11 +762,17 @@ onBeforeUnmount(() => {
 
 /* ---------- Storico partite (finestra dentro la stanza) ---------- */
 
+.head-links {
+   display: flex;
+   flex-wrap: wrap;
+   gap: 4px 18px;
+   margin-top: 6px;
+}
+
 .history-link {
    display: inline-flex;
    align-items: center;
    gap: 6px;
-   margin-top: 6px;
 }
 
 .history-backdrop {
@@ -792,6 +911,19 @@ onBeforeUnmount(() => {
 @media (max-width: 899px) {
    .lobby {
       grid-template-columns: minmax(0, 1fr);
+   }
+}
+
+/* Telefono: "Pronto" e "Avvia la partita" restano in fondo allo schermo, senza scorrere i giocatori */
+@media (max-width: 599px) {
+   .start-area {
+      position: sticky;
+      bottom: 0;
+      z-index: 5;
+      margin-inline: -14px;
+      padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+      background: var(--c-panel);
+      border-top: 1px solid var(--c-line-strong);
    }
 }
 
@@ -1167,7 +1299,7 @@ onBeforeUnmount(() => {
 }
 
 .who {
-   flex: 1;
+   flex: 1 1 9em; /* se il nome non ci sta, "Pronto" e i link vanno sotto invece di spezzare il nome */
    min-width: 0;
    display: flex;
    flex-direction: column;
@@ -1186,9 +1318,10 @@ onBeforeUnmount(() => {
 }
 
 .seat-name {
+   min-width: 0;
    font-size: 1.05rem;
    font-weight: 700;
-   overflow-wrap: anywhere;
+   overflow-wrap: break-word; /* va a capo tra le parole, spezza solo una parola che da sola non ci sta */
 }
 
 .seat.empty .seat-name {

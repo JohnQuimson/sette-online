@@ -70,6 +70,14 @@ export function setIdentity({ token, name }) {
    sessionToken = token;
 }
 
+/** Entrato con il codice di un altro dispositivo: da ora qui si è quel giocatore (da ospite, senza profilo). */
+export function adoptIdentity({ token, name }) {
+   write(TOKEN_KEY, token);
+   write(NAME_KEY, name);
+   remove(PROFILE_KEY);
+   sessionToken = token;
+}
+
 /** Esce dal profilo: il dispositivo torna senza identità (da ospite se ne crea una nuova). */
 export function logout() {
    remove(TOKEN_KEY);

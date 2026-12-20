@@ -39,6 +39,8 @@ const props = defineProps({
 const emit = defineEmits([
    'history',
    'say',
+   'words',
+   'link-device',
    'deal',
    'bid',
    'play',
@@ -61,7 +63,6 @@ const COLLECT_READY_MS = 1200; // a presa completa, il tempo per capire chi ha p
 const COLLECT_MS = 700; // le carte raccolte volano verso chi le ha prese
 const BIDS_HOLD_MS = 1600; // i numeri dichiarati restano grandi ancora un attimo dopo l'ultima dichiarazione
 const SHUFFLE_MS = 2500; // il dealer mescola prima di poter dare le carte
-const YOUR_TURN_MS = 1500; // la scritta "Tocca a te" a tutto schermo
 
 const nameOf = (seat) => props.players.find((p) => p.seat === seat)?.name ?? `Posto ${seat + 1}`;
 
@@ -393,6 +394,7 @@ const turnText = computed(() => {
    if (dealingPhase.value) return myTurn.value ? 'Dai le carte' : `Dà le carte ${dealerName.value}`;
    if (collectingPhase.value)
       return myTurn.value ? 'Raccogli le carte' : `${nameOf(props.view.turn)} raccoglie le carte`;
+   if (dealing.value) return 'Si danno le carte…'; // finché volano le carte nessuno può muovere
    if (myTurn.value) return 'Tocca a te!';
    return `Tocca a ${nameOf(props.view.turn)}`;
 });
@@ -449,12 +451,11 @@ function doCancel() {
 const myBid = computed(() => props.view.bids[props.view.seat]);
 const myTaken = computed(() => props.view.taken[props.view.seat]);
 
-// ---------- "Tocca a te": scritta grande a tutto schermo e campanello ----------
+// ---------- "Tocca a te": il campanello ----------
 
 // Una volta per ogni turno (dichiarazione o carta da giocare), nel momento in cui puoi davvero muovere:
-// dopo l'animazione della distribuzione o della presa. Riprendere dopo una pausa non la ripete.
-const yourTurnFlash = ref(false);
-let yourTurnTimer = null;
+// dopo l'animazione della distribuzione o della presa. Riprendere dopo una pausa non lo ripete.
+// (La scritta grande a tutto schermo non c'è più: bastano campanello, bordo arancione e "Tocca a te!" in alto.)
 let lastTurnKey = null;
 watch(
    () => canAct.value && (bidding.value || playingPhase.value),
@@ -465,28 +466,59 @@ watch(
       if (key === lastTurnKey) return;
       lastTurnKey = key;
       sound.yourTurn();
-      clearTimeout(yourTurnTimer);
-      yourTurnFlash.value = true;
-      yourTurnTimer = setTimeout(() => (yourTurnFlash.value = false), YOUR_TURN_MS);
    },
    { immediate: true },
 );
 
-// ---------- classifica: pannello a destra, il tavolo resta in vista e si continua a giocare ----------
+// ---------- schermo largo (PC, tablet in orizzontale): la colonna a destra ospita anche classifica e chat ----------
 
-const RANK_KEY = 'sette-rank-open';
-const rankOpen = ref(false);
-try {
-   rankOpen.value = localStorage.getItem(RANK_KEY) === 'on'; // resta aperta (o chiusa) come l'hai lasciata
-} catch {
-   // archiviazione non disponibile: si parte chiusa
-}
-function toggleRank(open = !rankOpen.value) {
-   rankOpen.value = open;
+// Stessa condizione della disposizione di base negli stili (né telefono né verticale)
+const ROOMY_QUERY = '(orientation: landscape) and (min-width: 600px) and (min-height: 541px)';
+const roomyMedia = window.matchMedia(ROOMY_QUERY);
+const roomy = ref(roomyMedia.matches);
+const onRoomy = (e) => (roomy.value = e.matches);
+roomyMedia.addEventListener('change', onRoomy);
+
+function readFlag(key, fallback) {
    try {
-      localStorage.setItem(RANK_KEY, open ? 'on' : 'off');
+      const v = localStorage.getItem(key);
+      return v === null ? fallback : v === 'on';
+   } catch {
+      return fallback;
+   }
+}
+function writeFlag(key, on) {
+   try {
+      localStorage.setItem(key, on ? 'on' : 'off');
    } catch {
       // vale solo per questa sessione
+   }
+}
+
+// Chat nella colonna (solo schermo largo): resta aperta o chiusa come la lasci
+const CHAT_KEY = 'sette-chat-open';
+const chatOpen = ref(readFlag(CHAT_KEY, true));
+function toggleChat() {
+   chatOpen.value = !chatOpen.value;
+   writeFlag(CHAT_KEY, chatOpen.value);
+}
+
+// ---------- classifica: nella colonna (schermo largo) o in un pannello sopra il tavolo ----------
+
+// Due stati separati, così girando il tablet la classifica della colonna non finisce sopra il tavolo.
+// Restano aperti (o chiusi) come li hai lasciati.
+const RANK_KEY = 'sette-rank-open'; // pannello sopra il tavolo (telefono, verticale): di base chiuso
+const RANK_DOCK_KEY = 'sette-rank-dock'; // nella colonna (schermo largo): di base aperta, c'è posto
+const rankPanel = ref(readFlag(RANK_KEY, false));
+const rankDock = ref(readFlag(RANK_DOCK_KEY, true));
+const rankOpen = computed(() => (roomy.value ? rankDock.value : rankPanel.value));
+function toggleRank(open = !rankOpen.value) {
+   if (roomy.value) {
+      rankDock.value = open;
+      writeFlag(RANK_DOCK_KEY, open);
+   } else {
+      rankPanel.value = open;
+      writeFlag(RANK_KEY, open);
    }
 }
 const closeRank = () => toggleRank(false);
@@ -523,7 +555,7 @@ function onKey(event) {
    else if (moneyOpen.value) moneyOpen.value = false;
    else if (confirmCancel.value) confirmCancel.value = false;
    else if (boardOpen.value) closeBoard();
-   else if (rankOpen.value) closeRank();
+   else if (rankOpen.value && !roomy.value) closeRank();
 }
 window.addEventListener('keydown', onKey);
 
@@ -545,14 +577,14 @@ onBeforeUnmount(() => {
    clearTimeout(shuffleTimer);
    clearTimeout(dealTimer);
    clearTimeout(drawTimer);
-   clearTimeout(yourTurnTimer);
    window.removeEventListener('keydown', onKey);
+   roomyMedia.removeEventListener('change', onRoomy);
    document.removeEventListener('fullscreenchange', onFullscreenChange);
 });
 </script>
 
 <template>
-   <div class="game">
+   <div class="game" :class="{ roomy }">
       <!-- Sempre visibile: stanza, mano, di chi è il turno, tempo -->
       <header class="bar">
          <div class="info">
@@ -655,7 +687,7 @@ onBeforeUnmount(() => {
 
          <div
             class="turn-line"
-            :class="{ mine: myTurn && !finished && !paused && !took, took: !!took }"
+            :class="{ mine: myTurn && !finished && !paused && !took && !dealing, took: !!took }"
             aria-live="polite"
          >
             <span v-if="took" class="turn"
@@ -747,6 +779,55 @@ onBeforeUnmount(() => {
                            />
                         </svg>
                         <span>Storico partite</span>
+                     </button>
+                     <button
+                        v-if="!spectating"
+                        type="button"
+                        role="menuitem"
+                        class="menu-item"
+                        @click="pick(() => emit('words'))"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <path
+                              d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linejoin="round"
+                           />
+                        </svg>
+                        <span>Parole della chat</span>
+                     </button>
+                     <button
+                        v-if="!spectating"
+                        type="button"
+                        role="menuitem"
+                        class="menu-item"
+                        @click="pick(() => emit('link-device'))"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <rect
+                              x="3"
+                              y="4"
+                              width="11"
+                              height="16"
+                              rx="2"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                           />
+                           <rect
+                              x="15"
+                              y="9"
+                              width="6"
+                              height="11"
+                              rx="1.5"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                           />
+                        </svg>
+                        <span>Gioca da un altro dispositivo</span>
                      </button>
                      <button
                         v-if="canFullscreen"
@@ -906,7 +987,7 @@ onBeforeUnmount(() => {
          </PokerTable>
 
          <!-- Nuvolette: solo chi gioca (chi guarda le legge e basta) -->
-         <SayBox v-if="!view.spectator" @say="emit('say', $event)" />
+         <SayBox v-if="!view.spectator && !roomy" @say="emit('say', $event)" @edit="emit('words')" />
 
          <!-- Riepilogo di fine mano, classifica finale, espulsioni -->
          <HandSummary
@@ -982,7 +1063,7 @@ onBeforeUnmount(() => {
       <!-- Colonna laterale: tabellone e la tua azione -->
       <aside class="dock" aria-label="Azioni">
          <!-- Tabellone (a tutto schermo) e classifica (pannello a destra), affiancati -->
-         <div class="dock-tabs">
+         <div class="dock-tabs" :class="{ three: roomy && !spectating }">
             <button type="button" class="board-btn" aria-haspopup="dialog" @click="openBoard">
                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                   <!-- il foglio dei punti: riquadro con la riga dei nomi e la colonna dei turni -->
@@ -1010,6 +1091,25 @@ onBeforeUnmount(() => {
                   />
                </svg>
                <span>Classifica</span>
+            </button>
+            <button
+               v-if="roomy && !spectating"
+               type="button"
+               class="board-btn"
+               :class="{ on: chatOpen }"
+               :aria-pressed="chatOpen"
+               @click="toggleChat"
+            >
+               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                  <path
+                     d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"
+                     fill="none"
+                     stroke="currentColor"
+                     stroke-width="2"
+                     stroke-linejoin="round"
+                  />
+               </svg>
+               <span>Chat</span>
             </button>
          </div>
 
@@ -1142,10 +1242,48 @@ onBeforeUnmount(() => {
                >
             </div>
          </div>
+
+         <!-- Schermo largo: la classifica sta qui, sempre in vista (si chiude con "Classifica" in alto) -->
+         <section v-if="roomy && rankOpen" class="dock-card dock-rank" aria-labelledby="dock-rank-title">
+            <header class="card-head">
+               <h2 id="dock-rank-title">Classifica</h2>
+               <span class="muted card-sub">{{
+                  view.history.length
+                     ? `dopo ${view.history.length} ${view.history.length === 1 ? 'turno' : 'turni'}`
+                     : 'nessun turno giocato'
+               }}</span>
+            </header>
+            <ol class="rank-list">
+               <li v-for="r in rankRows" :key="r.seat" :class="{ me: r.seat === view.seat, first: r.place === 1 }">
+                  <span class="rplace">{{ r.place }}°</span>
+                  <span class="rava" :style="{ background: seatColor(r.seat) }" aria-hidden="true">{{
+                     initialOf(nameOf(r.seat))
+                  }}</span>
+                  <span class="rwho">
+                     <span class="rname">{{ nameOf(r.seat) }}</span>
+                     <span v-if="r.gap" class="rgap">−{{ r.gap }} dal primo</span>
+                  </span>
+                  <span class="rpts">{{ r.points }}</span>
+               </li>
+            </ol>
+            <p v-if="stake" class="muted card-sub">
+               In palio {{ formatMoney(stake * view.playerCount) }} ·
+               {{ paidPlaces === 2 ? 'vincono primo e secondo' : 'vince solo il primo' }}
+            </p>
+         </section>
+
+         <!-- Schermo largo: la chat sempre aperta, con le tue parole pronte -->
+         <section v-if="roomy && chatOpen && !spectating" class="dock-card dock-chat" aria-labelledby="dock-chat-title">
+            <header class="card-head">
+               <h2 id="dock-chat-title">Chat</h2>
+               <span class="muted card-sub">un tocco e parte</span>
+            </header>
+            <SayBox inline @say="emit('say', $event)" @edit="emit('words')" />
+         </section>
       </aside>
 
-      <!-- Classifica: a destra, il tavolo resta in vista -->
-      <aside v-if="rankOpen" class="rank-panel" aria-labelledby="rank-title">
+      <!-- Classifica (telefono e verticale): pannello sopra il tavolo, il tavolo resta in vista -->
+      <aside v-if="rankOpen && !roomy" class="rank-panel" aria-labelledby="rank-title">
          <header class="rank-head">
             <h2 id="rank-title">Classifica</h2>
             <p class="muted rank-sub">
@@ -1197,11 +1335,6 @@ onBeforeUnmount(() => {
       <div v-if="myTurnBorder && !hurry" class="turn-aura" aria-hidden="true"></div>
       <div v-if="hurry" class="hurry-aura" aria-hidden="true"></div>
       <p v-if="hurry" class="sr-only" role="alert">Mancano {{ secondsLeft }} secondi</p>
-
-      <!-- Tocca a te: grande, al centro dello schermo, sparisce da sola -->
-      <div v-if="yourTurnFlash" class="your-turn" aria-hidden="true">
-         <span>Tocca a te</span>
-      </div>
 
       <!-- Partita a soldi, a partita in corso (solo l'host): ogni modifica vale subito per tutti -->
       <Teleport to="body">
@@ -1262,7 +1395,12 @@ onBeforeUnmount(() => {
             </header>
 
             <div class="board-scroll">
-               <table class="score">
+               <table class="score" :style="{ minWidth: `calc(7.5em + ${seats.length * 68}px)` }">
+                  <!-- colonne dei giocatori tutte uguali, qualunque sia la lunghezza del nome -->
+                  <colgroup>
+                     <col class="c-turn" />
+                     <col v-for="seat in seats" :key="seat" />
+                  </colgroup>
                   <thead>
                      <tr>
                         <th scope="col" class="hcol">Turno</th>
@@ -1778,8 +1916,8 @@ onBeforeUnmount(() => {
 /* Telefono: niente scritta del turno (lo dicono bordo e riquadro); tabellone, ingranaggio e pausa sono icone in alto */
 @media (max-width: 599px), (max-height: 540px) {
    .turn-line,
-   .dock-tabs {
-      display: none;
+   .game .dock-tabs {
+      display: none; /* sono già le icone in alto */
    }
 
    .top-btn,
@@ -1980,6 +2118,70 @@ onBeforeUnmount(() => {
 .dock-tabs .board-btn.on {
    background: var(--c-surface-2);
    color: var(--c-text);
+}
+
+/* Schermo largo: tre schede (Tabellone · Classifica · Chat) */
+.dock-tabs.three {
+   grid-template-columns: repeat(3, 1fr);
+}
+
+/* Schermo largo: colonna più larga, scorre se classifica e chat non ci stanno */
+.game.roomy {
+   grid-template-columns: minmax(0, 1fr) clamp(240px, 22vw, 330px);
+}
+
+/* l'azione del momento (dichiarazione, carte…) non si schiaccia mai: se manca posto scorre la colonna */
+.roomy .dock > * {
+   flex-shrink: 0;
+}
+
+.roomy .dock .action {
+   flex: 0 0 auto;
+   overflow: visible;
+}
+
+.roomy .dock {
+   overflow-y: auto;
+   overscroll-behavior: contain;
+   scrollbar-width: thin;
+   padding-bottom: 4px;
+}
+
+.dock-card {
+   display: flex;
+   flex-direction: column;
+   gap: 8px;
+   padding: 12px;
+   border-radius: 16px;
+   background: var(--c-panel);
+   border: 1px solid var(--c-line);
+   flex-shrink: 0;
+}
+
+.card-head {
+   display: flex;
+   align-items: baseline;
+   justify-content: space-between;
+   gap: 8px;
+}
+
+.card-head h2 {
+   margin: 0;
+   font-size: 0.95rem;
+   font-weight: 800;
+}
+
+.card-sub {
+   margin: 0;
+   font-size: 0.8rem;
+}
+
+.dock-rank .rank-list {
+   gap: 4px;
+}
+
+.dock-rank .rank-list li {
+   padding: 6px 8px;
 }
 
 /* sopra al pulsante dell'azione: perché tocca a te */
@@ -2283,53 +2485,6 @@ onBeforeUnmount(() => {
    font-size: 1.2rem;
 }
 
-/* ---------- Tocca a te ---------- */
-
-.your-turn {
-   position: fixed;
-   inset: 0;
-   z-index: 1500;
-   display: grid;
-   place-items: center;
-   pointer-events: none; /* si può già toccare la carta mentre la scritta sfuma */
-}
-
-.your-turn span {
-   padding: 0.25em 0.8em;
-   border-radius: 0.5em;
-   background: color-mix(in srgb, var(--c-bg) 82%, transparent);
-   border: 3px solid var(--c-accent);
-   color: var(--c-accent);
-   font-size: clamp(3rem, 9vw, 7rem);
-   font-weight: 700;
-   letter-spacing: -0.02em;
-   white-space: nowrap;
-   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
-   animation: your-turn 1.5s ease both;
-}
-
-@keyframes your-turn {
-   0% {
-      opacity: 0;
-      transform: scale(0.6);
-   }
-   15% {
-      opacity: 1;
-      transform: scale(1.06);
-   }
-   25% {
-      transform: scale(1);
-   }
-   75% {
-      opacity: 1;
-      transform: scale(1);
-   }
-   100% {
-      opacity: 0;
-      transform: scale(1.04);
-   }
-}
-
 /* ---------- Classifica: pannello a destra ---------- */
 
 /* la classifica sta sopra il lato destro del tavolo: il tavolo non si stringe e la partita resta in vista */
@@ -2558,6 +2713,7 @@ onBeforeUnmount(() => {
    width: 100%;
    height: 100%; /* le righe si allargano fino a riempire lo schermo; se non ci stanno, si scorre */
    border-collapse: collapse;
+   table-layout: fixed;
    font-variant-numeric: tabular-nums;
 }
 
@@ -2569,7 +2725,13 @@ onBeforeUnmount(() => {
    white-space: nowrap;
 }
 
+.score .c-turn {
+   width: 7.5em;
+}
+
 .score thead th {
+   overflow: hidden;
+   text-overflow: ellipsis;
    position: sticky;
    top: 0;
    z-index: 1;
@@ -2772,6 +2934,35 @@ onBeforeUnmount(() => {
 
    .overlay {
       inset: 6% 4%;
+   }
+}
+
+/* Tablet in verticale: la striscia sotto il tavolo sta su una riga sola, il tavolo prende il resto */
+@media (orientation: portrait) and (min-width: 600px) {
+   .dock {
+      flex-wrap: nowrap;
+      gap: 8px;
+      min-height: 0;
+   }
+
+   .dock-tabs .board-btn {
+      flex-direction: row;
+      gap: 6px;
+      min-height: 44px;
+   }
+
+   .bid-total {
+      flex: 0 1 auto;
+      white-space: nowrap;
+   }
+
+   .mine-box {
+      flex: 0 0 auto;
+      padding: 6px 12px;
+   }
+
+   .board-btn {
+      min-height: 46px;
    }
 }
 
@@ -3010,7 +3201,6 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-   .your-turn span,
    .board,
    .rank-panel,
    .clock.low,

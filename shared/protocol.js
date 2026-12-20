@@ -14,6 +14,8 @@ export const S = {
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    SEATS_SHUFFLED: 'seats_shuffled', // { by } — al tavolo l'host ha rimescolato i posti (arriva dopo i nuovi welcome/lobby/game)
+   LINK_CODE: 'link_code', // { code, expiresAt } — il codice per continuare da un altro dispositivo (solo a chi l'ha chiesto)
+   ADOPT: 'adopt', // { token, name } — entrato con un codice: da ora questo dispositivo usa il token del giocatore
    SAID: 'said', // { seat, text } — un giocatore al tavolo ha scritto una nuvoletta (non si salva: chi non c'era non la vede)
    ERROR: 'error', // { code, message }
 };
@@ -37,6 +39,7 @@ export const C = {
    //                          iniziata al suo posto gioca un bot)
    ADD_BOT: 'add_bot', // {} — solo l'host, in sala d'attesa: aggiunge un giocatore bot (si toglie con KICK)
    RENAME: 'rename', // { name } — in sala d'attesa, giocatori e spettatori: cambia il proprio nome (a partita iniziata no)
+   LINK_CODE: 'link_code', // {} — un giocatore chiede un codice per continuare la partita da un altro dispositivo
    SAY: 'say', // { text } — un giocatore al tavolo scrive una nuvoletta accanto al suo nome (max MAX_SAY_LENGTH caratteri)
    SHOW_CARDS: 'show_cards', // { spectator: id, on: boolean } — solo l'host: uno spettatore vede (o smette di vedere) le mani di tutti
 };
@@ -48,6 +51,7 @@ export const ERRORS = {
    NOT_FOUND: 'not_found', // la stanza non esiste (si crea solo con il PIN del creatore)
    NOT_ALLOWED: 'not_allowed', // azione non permessa (fuori turno, carta non valida, …)
    KICKED: 'kicked', // l'host ti ha fatto uscire (puoi rientrare dal link)
+   BAD_LINK: 'bad_link', // codice per un altro dispositivo sbagliato o scaduto
 };
 
 /** Secondi per mossa che l'host può scegliere (0 = nessun limite). */
@@ -73,6 +77,11 @@ export const isValidRoomCode = (code) =>
    [...code].every((ch) => ROOM_CODE_ALPHABET.includes(ch));
 
 export const MAX_NAME_LENGTH = 20;
+
+/** Codice per continuare da un altro dispositivo: 6 cifre, valido 10 minuti, si usa una volta sola. */
+export const LINK_CODE_LENGTH = 6;
+export const LINK_CODE_TTL_MS = 10 * 60 * 1000;
+export const isLinkCode = (code) => typeof code === 'string' && new RegExp(`^\\d{${LINK_CODE_LENGTH}}$`).test(code);
 
 /** Nuvolette al tavolo: lunghezza massima e attesa minima tra due messaggi dello stesso giocatore. */
 export const MAX_SAY_LENGTH = 60;

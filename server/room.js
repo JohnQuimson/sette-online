@@ -14,6 +14,9 @@ import {
    cleanStake,
    cleanSay,
    SAY_COOLDOWN_MS,
+   isLinkCode,
+   LINK_CODE_LENGTH,
+   LINK_CODE_TTL_MS,
    isValidRoomCode,
 } from '../shared/protocol.js';
 import {
@@ -140,6 +143,29 @@ export class Room extends Server {
 
       let player = this.state.players.find((p) => p.token === token);
 
+      // Entra con il codice preso da un altro dispositivo: da ora questo dispositivo è quel giocatore
+      const linkCode = url.searchParams.get('link');
+      if (linkCode !== null) {
+         const redeemed = this.redeemLink(linkCode);
+         if (!redeemed) {
+            await this.save();
+            return this.reject(
+               conn,
+               ERRORS.BAD_LINK,
+               "Codice sbagliato o scaduto. Chiedine uno nuovo dall'altro dispositivo.",
+            );
+         }
+         const adopted = redeemed.player;
+         if (redeemed.wasBot && this.state.game && currentTurn(this.state.game) === adopted.seat) await this.arm();
+         await this.save();
+         conn.setState({ token: adopted.token });
+         this.send(conn, { type: S.ADOPT, token: adopted.token, name: adopted.name });
+         this.send(conn, { type: S.WELCOME, seat: adopted.seat, spectator: false });
+         this.broadcastLobby();
+         this.sendGame(conn);
+         return;
+      }
+
       // Si entra a guardare (senza giocare) in qualsiasi momento. Chi è già un giocatore, invece, rientra al suo posto.
       if (!player && url.searchParams.get('role') === 'spectator') {
          if (this.spectatorList().length >= MAX_SPECTATORS && !this.spectatorList().some((s) => s.token === token)) {
@@ -220,10 +246,49 @@ export class Room extends Server {
       if (msg.type === C.SHOW_CARDS) return this.showCards(conn, player, msg);
       if (msg.type === C.ADD_BOT) return this.addBot(conn, player);
       if (msg.type === C.SAY) return this.say(conn, player, msg);
+      if (msg.type === C.LINK_CODE) return this.linkCode(conn, player);
       return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non previsto.');
    }
 
    // ---------- azioni ----------
+
+   /** Codice per continuare da un altro dispositivo: vale 10 minuti e una volta sola. Lo vede solo chi l'ha chiesto. */
+   async linkCode(conn, player) {
+      if (player.bot) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Non adesso.');
+      const now = Date.now();
+      const links = Object.fromEntries(
+         Object.entries(this.state.links ?? {}).filter(([, l]) => l.expiresAt > now && l.token !== player.token),
+      );
+      let code;
+      do {
+         code = String(Math.floor(random() * 10 ** LINK_CODE_LENGTH)).padStart(LINK_CODE_LENGTH, '0');
+      } while (links[code]);
+      const expiresAt = now + LINK_CODE_TTL_MS;
+      links[code] = { token: player.token, expiresAt };
+      this.state.links = links;
+      await this.save();
+      this.send(conn, { type: S.LINK_CODE, code, expiresAt });
+   }
+
+   /** Il giocatore del codice (e lo consuma), oppure null. Troppi tentativi sbagliati annullano tutti i codici. */
+   redeemLink(code) {
+      const now = Date.now();
+      const link = isLinkCode(code) ? this.state.links?.[code] : null;
+      const player = link && link.expiresAt > now ? this.state.players.find((p) => p.token === link.token) : null;
+      if (!player || (player.bot && player.addedBot)) {
+         this.state.linkFails = (this.state.linkFails ?? 0) + 1;
+         if (this.state.linkFails >= 8) {
+            this.state.links = {};
+            this.state.linkFails = 0;
+         }
+         return null;
+      }
+      delete this.state.links[code];
+      this.state.linkFails = 0;
+      const wasBot = !!player.bot;
+      player.bot = false; // se era stato espulso, riprende il posto dal bot
+      return { player, wasBot };
+   }
 
    /** Nuvoletta al tavolo: arriva a tutti (spettatori compresi) e non si salva. */
    say(conn, player, msg) {

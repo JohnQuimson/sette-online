@@ -315,9 +315,15 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                      >
                      <span
                         class="st"
-                        :title="`Prese fatte / dichiarate: ${takenText(s.seat)} · Punti: ${view.totals[s.seat]}`"
+                        :title="
+                           view.bids[s.seat] === null
+                              ? `Deve ancora dichiarare · Punti: ${view.totals[s.seat]}`
+                              : `Prese fatte / dichiarate: ${takenText(s.seat)} · Punti: ${view.totals[s.seat]}`
+                        "
                      >
-                        <b>{{ takenText(s.seat) }}</b> · {{ view.totals[s.seat] }} pt
+                        <template v-if="view.bids[s.seat] !== null"
+                           ><span class="st-w">prese </span><b>{{ takenText(s.seat) }}</b> · </template
+                        >{{ view.totals[s.seat] }} pt
                      </span>
                      <span
                         v-if="isBot(s.seat)"
@@ -447,10 +453,12 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
       --cw: clamp(34px, 10.5cqw, 66px);
       --name-size: 0.95rem;
       --stat-size: 0.78rem;
+      --play-x: 31%; /* lontane dal centro: non devono coprire briscola e mazzo */
+      --play-y: 29%;
    }
 
    .table .center {
-      --cw: clamp(30px, 8.5cqw, 56px);
+      --cw: clamp(28px, 7.5cqw, 50px);
    }
 }
 
@@ -694,6 +702,13 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 }
 
 /* tavolo piccolo o medio (tablet): niente cerchio, così il nome ha tutto il posto; nome e numeri centrati */
+/* tavolo piccolo: "prese" non ci sta, restano i numeri (0/1 · 12 pt) */
+@container (max-width: 640px) {
+   .st-w {
+      display: none;
+   }
+}
+
 @container (max-width: 900px) {
    .ava {
       display: none;

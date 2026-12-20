@@ -1,12 +1,14 @@
 <script setup>
 import { ref, nextTick, onBeforeUnmount } from 'vue';
 import { MAX_SAY_LENGTH, SAY_COOLDOWN_MS, cleanSay } from '@shared/protocol.js';
+import { quickWords } from '@/lib/quickWords.js';
 
-// Nuvolette al tavolo: un tocco sul fumetto apre le frasi pronte e il campo per scrivere.
-// Una frase pronta si manda con un tocco; il testo scritto con Invio. Dopo l'invio si chiude.
-const emit = defineEmits(['say']);
-
-const QUICK = ['Coño!', 'Hijo de puta!', 'Putangina', 'Godo', 'Frozen', 'Lasciala', 'Prendi'];
+// Nuvolette al tavolo: parole pronte (un tocco e partono) e un campo per scrivere (Invio).
+// Due modi: `inline` (su PC, sempre aperta nella colonna a destra) oppure il fumetto in basso a sinistra del tavolo,
+// che apre il pannello e si richiude dopo l'invio (telefono e tablet in verticale).
+// Le parole sono quelle di questo dispositivo: "Modifica" apre la finestra per cambiarle.
+const props = defineProps({ inline: { type: Boolean, default: false } });
+const emit = defineEmits(['say', 'edit']);
 
 const open = ref(false);
 const text = ref('');
@@ -28,31 +30,40 @@ function send(value) {
    if (!clean || waiting.value) return;
    emit('say', clean);
    text.value = '';
-   open.value = false;
+   if (!props.inline) open.value = false;
    waiting.value = true;
    clearTimeout(waitTimer);
    waitTimer = setTimeout(() => (waiting.value = false), SAY_COOLDOWN_MS);
 }
 
+function edit() {
+   open.value = false;
+   emit('edit');
+}
+
 function onKey(e) {
-   if (e.key === 'Escape') open.value = false;
+   if (e.key === 'Escape' && !props.inline) open.value = false;
 }
 
 onBeforeUnmount(() => clearTimeout(waitTimer));
 </script>
 
 <template>
-   <div class="saybox" @keydown="onKey">
-      <form v-if="open" id="say-panel" class="panel" @submit.prevent="send(text)">
-         <div class="quick" role="group" aria-label="Frasi pronte">
-            <button v-for="q in QUICK" :key="q" type="button" class="q" :disabled="waiting" @click="send(q)">
+   <div class="saybox" :class="{ inline }" @keydown="onKey">
+      <form v-if="inline || open" :id="inline ? 'say-inline' : 'say-panel'" class="panel" @submit.prevent="send(text)">
+         <div class="quick" role="group" aria-label="Parole pronte">
+            <button v-for="q in quickWords" :key="q" type="button" class="q" :disabled="waiting" @click="send(q)">
                {{ q }}
+            </button>
+            <button type="button" class="q edit" @click="edit">
+               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>
+               {{ quickWords.length ? 'Modifica' : 'Aggiungi parole' }}
             </button>
          </div>
          <div class="row">
-            <label for="say-input" class="sr-only">Scrivi una nuvoletta</label>
+            <label :for="inline ? 'say-input-inline' : 'say-input'" class="sr-only">Scrivi una nuvoletta</label>
             <input
-               id="say-input"
+               :id="inline ? 'say-input-inline' : 'say-input'"
                ref="input"
                v-model="text"
                type="text"
@@ -70,6 +81,7 @@ onBeforeUnmount(() => clearTimeout(waitTimer));
       </form>
 
       <button
+         v-if="!inline"
          type="button"
          class="toggle"
          :class="{ on: open }"
@@ -90,13 +102,45 @@ onBeforeUnmount(() => clearTimeout(waitTimer));
 <style scoped>
 .saybox {
    position: absolute;
-   left: 10px;
-   bottom: 10px;
+   left: 6px;
+   bottom: 6px;
    z-index: 8;
    display: flex;
    flex-direction: column;
    align-items: flex-start;
    gap: 8px;
+}
+
+/* nella colonna a destra (PC): sempre aperta, larga quanto la colonna */
+.saybox.inline {
+   position: static;
+   align-items: stretch;
+}
+
+.saybox.inline .panel {
+   width: auto;
+   padding: 0;
+   border: 0;
+   background: none;
+   box-shadow: none;
+}
+
+.q.edit {
+   display: inline-flex;
+   align-items: center;
+   gap: 5px;
+   border-style: dashed;
+   background: transparent;
+   color: var(--c-muted);
+}
+
+.q.edit svg {
+   width: 14px;
+   height: 14px;
+   fill: none;
+   stroke: currentColor;
+   stroke-width: 2;
+   stroke-linejoin: round;
 }
 
 .toggle {

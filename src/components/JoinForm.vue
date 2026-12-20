@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed } from 'vue';
-import { cleanName, MAX_NAME_LENGTH } from '@shared/protocol.js';
+import { cleanName, MAX_NAME_LENGTH, isLinkCode, LINK_CODE_LENGTH } from '@shared/protocol.js';
 import { isValidPin, PIN_MIN, PIN_MAX } from '@shared/profile.js';
 import { registerProfile, loginProfile } from '@/lib/profile.js';
 import { setIdentity } from '@/lib/identity.js';
@@ -10,8 +10,11 @@ import { setIdentity } from '@/lib/identity.js';
 const props = defineProps({
    initialName: { type: String, default: '' },
    spectateOnly: { type: Boolean, default: false }, // il link era per guardare: basta il nome
+   initialCode: { type: String, default: '' }, // codice per continuare da un altro dispositivo (dal link ?codice=)
+   linkError: { type: String, default: '' }, // il codice non è andato (sbagliato o scaduto)
 });
-const emit = defineEmits(['join', 'play-instead']);
+// link: si entra con il codice preso da un altro dispositivo (si continua la partita al proprio posto)
+const emit = defineEmits(['join', 'play-instead', 'link']);
 
 const MODES = [
    { id: 'guest', label: 'Ospite' },
@@ -19,21 +22,28 @@ const MODES = [
    { id: 'create', label: 'Registrati' },
 ];
 
-const mode = ref('guest');
+const mode = ref(props.initialCode || props.linkError ? 'code' : 'guest'); // guest | login | create | code
+const code = ref(props.initialCode);
 const name = ref(props.initialName);
 const pin = ref('');
 const pin2 = ref('');
 const busy = ref(false);
 const error = ref('');
 
-const needsPin = computed(() => mode.value !== 'guest');
+const needsPin = computed(() => mode.value === 'login' || mode.value === 'create');
 const submitLabel = computed(() =>
    props.spectateOnly
       ? 'Guarda la partita'
-      : { guest: 'Entra come ospite', login: 'Accedi ed entra', create: 'Crea profilo ed entra' }[mode.value],
+      : {
+           guest: 'Entra come ospite',
+           login: 'Accedi ed entra',
+           create: 'Crea profilo ed entra',
+           code: 'Continua la partita',
+        }[mode.value],
 );
 
 const problem = computed(() => {
+   if (mode.value === 'code') return isLinkCode(code.value.trim()) ? '' : `Il codice è di ${LINK_CODE_LENGTH} cifre.`;
    if (!cleanName(name.value)) return 'Scrivi il tuo nome.';
    if (!needsPin.value) return '';
    if (!isValidPin(pin.value)) return `Il PIN è di ${PIN_MIN}–${PIN_MAX} cifre.`;
@@ -65,6 +75,10 @@ async function submit() {
       error.value = problem.value;
       return;
    }
+   if (mode.value === 'code') {
+      emit('link', code.value.trim());
+      return;
+   }
    if (mode.value === 'guest') {
       emit('join', clean, { spectator: props.spectateOnly });
       return;
@@ -87,7 +101,7 @@ async function submit() {
 
 <template>
    <form class="panel join" novalidate @submit.prevent="submit">
-      <div v-if="!spectateOnly" class="tabs" role="tablist" aria-label="Come vuoi entrare">
+      <div v-if="!spectateOnly && mode !== 'code'" class="tabs" role="tablist" aria-label="Come vuoi entrare">
          <button
             v-for="m in MODES"
             :id="'tab-' + m.id"
@@ -107,6 +121,10 @@ async function submit() {
          <template v-if="spectateOnly">
             Stai per guardare la partita senza giocare: non vedrai le carte di nessuno.
          </template>
+         <template v-else-if="mode === 'code'">
+            Stai già giocando da un altro dispositivo? Lì apri l'ingranaggio e tocca "Gioca da un altro dispositivo": ti
+            dà un codice di {{ LINK_CODE_LENGTH }} cifre da scrivere qui. Riprendi la partita al tuo posto.
+         </template>
          <template v-else-if="mode === 'guest'">Basta il nome. Su questo dispositivo ritrovi il tuo posto.</template>
          <template v-else-if="mode === 'login'">
             Con il tuo profilo ritrovi lo stesso giocatore anche da un altro dispositivo.
@@ -117,7 +135,20 @@ async function submit() {
          </template>
       </p>
 
-      <div class="field">
+      <div v-if="mode === 'code'" class="field">
+         <label for="link-code">Codice dall'altro dispositivo</label>
+         <input
+            id="link-code"
+            v-model="code"
+            class="input pin"
+            inputmode="numeric"
+            pattern="[0-9]*"
+            :maxlength="LINK_CODE_LENGTH"
+            autocomplete="one-time-code"
+         />
+      </div>
+
+      <div v-else class="field">
          <label for="player-name">{{ mode === 'guest' ? 'Come ti chiami?' : 'Nome del profilo' }}</label>
          <input
             id="player-name"
@@ -157,7 +188,7 @@ async function submit() {
          />
       </div>
 
-      <p v-if="error" class="alert" role="alert">{{ error }}</p>
+      <p v-if="error || (mode === 'code' && linkError)" class="alert" role="alert">{{ error || linkError }}</p>
 
       <button type="submit" class="btn btn-primary btn-lg" :disabled="busy">
          {{ busy ? 'Un attimo…' : submitLabel }}
@@ -166,6 +197,10 @@ async function submit() {
       <!-- Alternativa a giocare: guardare soltanto -->
       <button v-if="spectateOnly" type="button" class="link" @click="emit('play-instead')">Voglio giocare</button>
       <button v-else-if="mode === 'guest'" type="button" class="link" @click="watchOnly">Entra solo a guardare</button>
+      <button v-if="!spectateOnly && mode !== 'code'" type="button" class="link" @click="choose('code')">
+         Stai già giocando da un altro dispositivo?
+      </button>
+      <button v-if="mode === 'code'" type="button" class="link" @click="choose('guest')">Entra in un altro modo</button>
    </form>
 </template>
 
