@@ -8,7 +8,7 @@ export class CreateError extends Error {
    }
 }
 
-function messageFor(data) {
+export function messageFor(data) {
    switch (data.error) {
       case 'wrong_pin':
          return data.attemptsLeft === 1

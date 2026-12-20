@@ -98,6 +98,22 @@ export function cleanSay(text) {
       .join('');
 }
 
+// Parole della chat rapida: uguali per tutti, le decide solo il creatore del sito (con il suo PIN, /api/words)
+export const DEFAULT_WORDS = ['Coño!', 'Hijo de puta!', 'Putangina', 'Godo', 'Frozen', 'Lasciala', 'Prendi'];
+export const MAX_WORDS = 16;
+
+/** Parole pulite (come le nuvolette), senza doppioni, al massimo MAX_WORDS; null se non è una lista. */
+export function tidyWords(list) {
+   if (!Array.isArray(list)) return null;
+   const out = [];
+   for (const w of list) {
+      if (typeof w !== 'string') continue;
+      const clean = cleanSay(w);
+      if (clean && !out.includes(clean)) out.push(clean);
+   }
+   return out.slice(0, MAX_WORDS);
+}
+
 /** Quanti spettatori al massimo in una stanza. */
 export const MAX_SPECTATORS = 20;
 

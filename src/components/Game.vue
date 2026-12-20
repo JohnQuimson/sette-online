@@ -33,6 +33,7 @@ const props = defineProps({
    spectators: { type: Array, default: () => [] }, // chi sta guardando: [{ id, name, cards }]
    stake: { type: Number, default: 0 }, // partita a soldi: quota a testa in euro (0 = non a soldi)
    paidPlaces: { type: Number, default: 1 }, // partita a soldi: 1 = vince solo il primo, 2 = anche il secondo
+   canEditWords: { type: Boolean, default: false }, // solo il creatore cambia le parole della chat
    seatShuffleKey: { type: Number, default: 0 }, // cresce quando l'host rimescola i posti
    bubbles: { type: Object, default: () => ({}) }, // nuvolette al tavolo: { [posto]: { text, key } }
 });
@@ -781,7 +782,7 @@ onBeforeUnmount(() => {
                         <span>Storico partite</span>
                      </button>
                      <button
-                        v-if="!spectating"
+                        v-if="canEditWords"
                         type="button"
                         role="menuitem"
                         class="menu-item"
@@ -1113,133 +1114,143 @@ onBeforeUnmount(() => {
             </button>
          </div>
 
-         <!-- Per tutta la partita: quante prese sono state dichiarate in questa mano; a chi chiude il giro, cosa non può dire -->
-         <p v-if="!setupPhase && !finished" class="bid-total" aria-live="polite">
-            <span
-               >Dichiarate <b>{{ declaredTotal }}</b> su {{ view.cards }}</span
-            >
-            <span v-if="view.forbiddenBid !== null && canAct" class="forbidden"
-               >Non puoi dire <b>{{ view.forbiddenBid }}</b></span
-            >
-         </p>
-
-         <div class="action">
-            <!-- Chi guarda non ha azioni -->
-            <div v-if="spectating" class="mine-box watching">
-               <span class="mine-label">Stai guardando</span>
-               <span class="muted">{{ view.hands ? 'Vedi le carte di tutti' : 'Non vedi le carte di nessuno' }}</span>
-            </div>
-
-            <!-- Prima della prima mano: l'host sceglie i posti e il dealer -->
-            <div v-else-if="setupPhase" class="setup-box" role="group" aria-label="Prima della partita">
-               <template v-if="isHost">
-                  <p class="step-label">{{ view.draw ? '2 · Si parte' : '1 · Posti e dealer' }}</p>
-                  <button v-if="drawDone" type="button" class="btn btn-primary btn-lg wide-btn" @click="emit('begin')">
-                     Inizia la partita
-                  </button>
-                  <button
-                     v-else
-                     type="button"
-                     class="btn btn-primary btn-lg wide-btn"
-                     :disabled="drawBusy"
-                     @click="emit('draw')"
-                  >
-                     {{ drawBusy ? 'Si estrae…' : 'Estrai dealer' }}
-                  </button>
-                  <div class="link-row">
-                     <button v-if="!view.draw" type="button" class="link" @click="emit('shuffle-seats')">
-                        Randomizza posti
-                     </button>
-                     <button v-else-if="drawDone" type="button" class="link" @click="emit('draw')">
-                        Estrai di nuovo
-                     </button>
-                  </div>
-                  <p v-if="drawDone" class="muted hint">Dealer: {{ dealerName }}. I posti ora sono bloccati.</p>
-               </template>
-               <p v-else class="wait-text">{{ nameOf(0) }} sceglie i posti e il dealer.</p>
-               <!-- parità sulla carta più alta: ripescano solo i pari -->
-               <p v-if="drawTieNames" class="tie-note" role="status">
-                  <b>Spareggio</b> tra {{ drawTieNames }}: ripescano una carta.
-               </p>
-            </div>
-
-            <!-- Presa completa: chi ha vinto la raccoglie -->
-            <div v-else-if="collectingPhase && myTurn && collectReady && !paused" class="do-box">
-               <p class="step-label">Hai preso tu</p>
-               <button type="button" class="btn btn-primary btn-lg wide-btn" @click="emit('collect')">
-                  Raccogli carte
-               </button>
-            </div>
-
-            <!-- Il dealer dà le carte, dopo aver mescolato -->
-            <div v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen" class="do-box">
-               <p class="step-label">Sei il dealer</p>
-               <button
-                  type="button"
-                  class="btn btn-primary btn-lg wide-btn"
-                  :disabled="shuffling"
-                  @click="emit('deal')"
+         <!-- Le interazioni principali, in un riquadro a sé (su schermo largo sta in cima, staccato da classifica e chat) -->
+         <div class="dock-main" :class="{ now: myTurn && !paused && !finished && !dealing }">
+            <!-- Per tutta la partita: quante prese sono state dichiarate in questa mano; a chi chiude il giro, cosa non può dire -->
+            <p v-if="!setupPhase && !finished" class="bid-total" aria-live="polite">
+               <span
+                  >Dichiarate <b>{{ declaredTotal }}</b> su {{ view.cards }}</span
                >
-                  {{ shuffling ? 'Sto mescolando…' : 'Distribuisci le carte' }}
-               </button>
-            </div>
-
-            <!-- Il dealer è un altro: si aspetta lui -->
-            <p v-else-if="dealingPhase && !paused" class="wait-text">{{ dealerName }} mescola e dà le carte.</p>
-
-            <!-- Dichiarazione: un tocco e fatto -->
-            <div v-else-if="bidding && canAct" class="bid-box" role="group" aria-labelledby="bid-title">
-               <p id="bid-title" class="bid-title">Quante prese farai?</p>
-               <div class="bid-grid">
-                  <button
-                     v-for="n in bidOptions"
-                     :key="n"
-                     type="button"
-                     class="btn bid"
-                     :disabled="n === view.forbiddenBid"
-                     @click="emit('bid', n)"
-                  >
-                     {{ n }}
-                  </button>
-               </div>
-            </div>
-
-            <!-- Hai appena dichiarato: puoi cambiare finché il giocatore dopo di te non dichiara -->
-            <div
-               v-else-if="bidding && view.canChangeBid && !dealing && !paused"
-               class="bid-box"
-               role="group"
-               aria-labelledby="change-title"
-            >
-               <p id="change-title" class="bid-title">Hai dichiarato {{ myBid }}. Vuoi cambiare?</p>
-               <div class="bid-grid">
-                  <button
-                     v-for="n in bidOptions"
-                     :key="n"
-                     type="button"
-                     class="btn bid"
-                     :class="{ on: n === myBid }"
-                     :disabled="n === myBid"
-                     :aria-pressed="n === myBid"
-                     @click="emit('bid', n)"
-                  >
-                     {{ n }}
-                  </button>
-               </div>
-               <p class="muted hint">Puoi cambiare finché {{ nameOf(view.turn) }} non dichiara.</p>
-            </div>
-
-            <!-- Si dichiara, ma non è ancora il tuo turno -->
-            <p v-else-if="bidding && (myBid === null || myBid === undefined) && !dealing" class="wait-text">
-               Dichiara {{ nameOf(view.turn) }}, poi tocca agli altri.
+               <span v-if="view.forbiddenBid !== null && canAct" class="forbidden"
+                  >Non puoi dire <b>{{ view.forbiddenBid }}</b></span
+               >
             </p>
 
-            <!-- Altrimenti: come stai andando in questa mano -->
-            <div v-else-if="!finished && myBid !== null && myBid !== undefined" class="mine-box">
-               <span class="mine-label">Le tue prese</span>
-               <span class="mine-value" :class="{ exact: myTaken === myBid, over: myTaken > myBid }"
-                  >{{ myTaken }}<small>/{{ myBid }}</small></span
+            <div class="action">
+               <!-- Chi guarda non ha azioni -->
+               <div v-if="spectating" class="mine-box watching">
+                  <span class="mine-label">Stai guardando</span>
+                  <span class="muted">{{
+                     view.hands ? 'Vedi le carte di tutti' : 'Non vedi le carte di nessuno'
+                  }}</span>
+               </div>
+
+               <!-- Prima della prima mano: l'host sceglie i posti e il dealer -->
+               <div v-else-if="setupPhase" class="setup-box" role="group" aria-label="Prima della partita">
+                  <template v-if="isHost">
+                     <p class="step-label">{{ view.draw ? '2 · Si parte' : '1 · Posti e dealer' }}</p>
+                     <button
+                        v-if="drawDone"
+                        type="button"
+                        class="btn btn-primary btn-lg wide-btn"
+                        @click="emit('begin')"
+                     >
+                        Inizia la partita
+                     </button>
+                     <button
+                        v-else
+                        type="button"
+                        class="btn btn-primary btn-lg wide-btn"
+                        :disabled="drawBusy"
+                        @click="emit('draw')"
+                     >
+                        {{ drawBusy ? 'Si estrae…' : 'Estrai dealer' }}
+                     </button>
+                     <div class="link-row">
+                        <button v-if="!view.draw" type="button" class="link" @click="emit('shuffle-seats')">
+                           Randomizza posti
+                        </button>
+                        <button v-else-if="drawDone" type="button" class="link" @click="emit('draw')">
+                           Estrai di nuovo
+                        </button>
+                     </div>
+                     <p v-if="drawDone" class="muted hint">Dealer: {{ dealerName }}. I posti ora sono bloccati.</p>
+                  </template>
+                  <p v-else class="wait-text">{{ nameOf(0) }} sceglie i posti e il dealer.</p>
+                  <!-- parità sulla carta più alta: ripescano solo i pari -->
+                  <p v-if="drawTieNames" class="tie-note" role="status">
+                     <b>Spareggio</b> tra {{ drawTieNames }}: ripescano una carta.
+                  </p>
+               </div>
+
+               <!-- Presa completa: chi ha vinto la raccoglie -->
+               <div v-else-if="collectingPhase && myTurn && collectReady && !paused" class="do-box">
+                  <p class="step-label">Hai preso tu</p>
+                  <button type="button" class="btn btn-primary btn-lg wide-btn" @click="emit('collect')">
+                     Raccogli carte
+                  </button>
+               </div>
+
+               <!-- Il dealer dà le carte, dopo aver mescolato -->
+               <div v-else-if="dealingPhase && myTurn && !shown && !paused && !summaryOpen" class="do-box">
+                  <p class="step-label">Sei il dealer</p>
+                  <button
+                     type="button"
+                     class="btn btn-primary btn-lg wide-btn"
+                     :disabled="shuffling"
+                     @click="emit('deal')"
+                  >
+                     {{ shuffling ? 'Sto mescolando…' : 'Distribuisci le carte' }}
+                  </button>
+               </div>
+
+               <!-- Il dealer è un altro: si aspetta lui -->
+               <p v-else-if="dealingPhase && !paused" class="wait-text">{{ dealerName }} mescola e dà le carte.</p>
+
+               <!-- Dichiarazione: un tocco e fatto -->
+               <div v-else-if="bidding && canAct" class="bid-box" role="group" aria-labelledby="bid-title">
+                  <p id="bid-title" class="bid-title">Quante prese farai?</p>
+                  <div class="bid-grid">
+                     <button
+                        v-for="n in bidOptions"
+                        :key="n"
+                        type="button"
+                        class="btn bid"
+                        :disabled="n === view.forbiddenBid"
+                        @click="emit('bid', n)"
+                     >
+                        {{ n }}
+                     </button>
+                  </div>
+               </div>
+
+               <!-- Hai appena dichiarato: puoi cambiare finché il giocatore dopo di te non dichiara -->
+               <div
+                  v-else-if="bidding && view.canChangeBid && !dealing && !paused"
+                  class="bid-box"
+                  role="group"
+                  aria-labelledby="change-title"
                >
+                  <p id="change-title" class="bid-title">Hai dichiarato {{ myBid }}. Vuoi cambiare?</p>
+                  <div class="bid-grid">
+                     <button
+                        v-for="n in bidOptions"
+                        :key="n"
+                        type="button"
+                        class="btn bid"
+                        :class="{ on: n === myBid }"
+                        :disabled="n === myBid"
+                        :aria-pressed="n === myBid"
+                        @click="emit('bid', n)"
+                     >
+                        {{ n }}
+                     </button>
+                  </div>
+                  <p class="muted hint">Puoi cambiare finché {{ nameOf(view.turn) }} non dichiara.</p>
+               </div>
+
+               <!-- Si dichiara, ma non è ancora il tuo turno -->
+               <p v-else-if="bidding && (myBid === null || myBid === undefined) && !dealing" class="wait-text">
+                  Dichiara {{ nameOf(view.turn) }}, poi tocca agli altri.
+               </p>
+
+               <!-- Altrimenti: come stai andando in questa mano -->
+               <div v-else-if="!finished && myBid !== null && myBid !== undefined" class="mine-box">
+                  <span class="mine-label">Le tue prese</span>
+                  <span class="mine-value" :class="{ exact: myTaken === myBid, over: myTaken > myBid }"
+                     >{{ myTaken }}<small>/{{ myBid }}</small></span
+                  >
+               </div>
             </div>
          </div>
 
@@ -1276,7 +1287,6 @@ onBeforeUnmount(() => {
          <section v-if="roomy && chatOpen && !spectating" class="dock-card dock-chat" aria-labelledby="dock-chat-title">
             <header class="card-head">
                <h2 id="dock-chat-title">Chat</h2>
-               <span class="muted card-sub">un tocco e parte</span>
             </header>
             <SayBox inline @say="emit('say', $event)" @edit="emit('words')" />
          </section>
@@ -2118,6 +2128,64 @@ onBeforeUnmount(() => {
 .dock-tabs .board-btn.on {
    background: var(--c-surface-2);
    color: var(--c-text);
+}
+
+/* Il riquadro delle interazioni principali: fuori dallo schermo largo non esiste (i figli stanno nella striscia) */
+.dock-main {
+   display: contents;
+}
+
+/* Schermo largo: in cima l'azione del momento, in un riquadro a sé; sotto, staccate e più discrete,
+   le schede con classifica e chat */
+.roomy .dock-main {
+   order: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 10px;
+   padding: 10px;
+   border-radius: 18px;
+   background: var(--c-surface);
+   border: 1px solid var(--c-line-strong);
+}
+
+.roomy .dock-main.now {
+   border-color: var(--c-accent);
+}
+
+.roomy .dock-main .bid-total {
+   background: transparent;
+   border: 0;
+   padding: 0;
+}
+
+/* dentro il riquadro niente secondo bordo: basta quello del riquadro */
+.roomy .dock-main .bid-box,
+.roomy .dock-main .mine-box {
+   border-color: transparent;
+   background: transparent;
+}
+
+.roomy .dock-tabs {
+   order: 1;
+   margin-top: 10px;
+}
+
+.roomy .dock-rank {
+   order: 2;
+}
+
+.roomy .dock-chat {
+   order: 3;
+}
+
+.roomy .dock-card {
+   background: transparent;
+}
+
+/* nella colonna la tua riga della classifica non usa l'arancione: l'arancione è per ciò che devi fare */
+.roomy .dock-rank .rank-list li.me {
+   background: var(--c-surface-2);
+   border-color: var(--c-line-strong);
 }
 
 /* Schermo largo: tre schede (Tabellone · Classifica · Chat) */

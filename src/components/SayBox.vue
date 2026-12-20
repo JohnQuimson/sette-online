@@ -1,12 +1,12 @@
 <script setup>
 import { ref, nextTick, onBeforeUnmount } from 'vue';
 import { MAX_SAY_LENGTH, SAY_COOLDOWN_MS, cleanSay } from '@shared/protocol.js';
-import { quickWords } from '@/lib/quickWords.js';
+import { quickWords, isOwner } from '@/lib/quickWords.js';
 
 // Nuvolette al tavolo: parole pronte (un tocco e partono) e un campo per scrivere (Invio).
 // Due modi: `inline` (su PC, sempre aperta nella colonna a destra) oppure il fumetto in basso a sinistra del tavolo,
 // che apre il pannello e si richiude dopo l'invio (telefono e tablet in verticale).
-// Le parole sono quelle di questo dispositivo: "Modifica" apre la finestra per cambiarle.
+// Le parole sono uguali per tutti; "Modifica" (la finestra per cambiarle) c'è solo sul dispositivo del creatore.
 const props = defineProps({ inline: { type: Boolean, default: false } });
 const emit = defineEmits(['say', 'edit']);
 
@@ -55,7 +55,7 @@ onBeforeUnmount(() => clearTimeout(waitTimer));
             <button v-for="q in quickWords" :key="q" type="button" class="q" :disabled="waiting" @click="send(q)">
                {{ q }}
             </button>
-            <button type="button" class="q edit" @click="edit">
+            <button v-if="isOwner" type="button" class="q edit" @click="edit">
                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>
                {{ quickWords.length ? 'Modifica' : 'Aggiungi parole' }}
             </button>

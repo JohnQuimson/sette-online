@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { isValidRoomCode, ROOM_CODE_LENGTH } from '@shared/protocol.js';
 import { isValidPin } from '@shared/profile.js';
 import { createRoom, CreateError } from '@/lib/rooms.js';
+import { rememberOwner } from '@/lib/quickWords.js';
 import PlayingCard from '@/components/PlayingCard.vue';
 
 const router = useRouter();
@@ -41,6 +42,7 @@ async function create() {
    createError.value = '';
    try {
       const code = await createRoom(pin.value);
+      rememberOwner(pin.value); // PIN del creatore giusto: da questo dispositivo si possono cambiare le parole della chat
       router.push(`/r/${code}`);
    } catch (e) {
       createError.value = e instanceof CreateError ? e.message : 'Qualcosa è andato storto. Riprova.';

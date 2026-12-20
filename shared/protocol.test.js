@@ -1,5 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { cleanSay, MAX_SAY_LENGTH } from './protocol.js';
+import { cleanSay, MAX_SAY_LENGTH, tidyWords, MAX_WORDS } from './protocol.js';
+
+describe('tidyWords (parole della chat)', () => {
+   it('pulisce, toglie vuoti e doppioni e tiene al massimo MAX_WORDS', () => {
+      expect(tidyWords(['  Ciao  ', 'Ciao', '', 3, 'Vai   vai'])).toEqual(['Ciao', 'Vai vai']);
+      expect(tidyWords(Array.from({ length: 30 }, (_, i) => `p${i}`))).toHaveLength(MAX_WORDS);
+   });
+
+   it('rifiuta ciò che non è una lista', () => {
+      expect(tidyWords('ciao')).toBeNull();
+      expect(tidyWords(null)).toBeNull();
+   });
+});
 
 describe('cleanSay (nuvolette)', () => {
    it('compatta gli spazi e toglie gli a capo', () => {

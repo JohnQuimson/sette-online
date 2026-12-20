@@ -40,7 +40,8 @@ const RED = ['H', 'D'];
  * La mano ordinata per seme, dalla carta più bassa alla più alta, con i colori alternati: mai due semi neri (o due
  * rossi) vicini, se si può. Si parte dal colore che ha più semi in mano. Non cambia l'array ricevuto.
  */
-export function sortHand(cards) {
+export function sortHand(cards, { descending = false } = {}) {
+   if (descending) return sortHand(cards).reverse(); // "alte prima": lo stesso ordine, letto al contrario
    const present = (suits) => suits.filter((suit) => cards.some((c) => c.suit === suit));
    const blacks = present(BLACK);
    const reds = present(RED);

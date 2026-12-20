@@ -233,6 +233,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    "Estrai di nuovo"). Quando non tocchi tu c'è scritto chi si aspetta ("X mescola e dà le carte", "Dichiara X…").
    **Ordina carte**: pulsantino sopra la mano ([Hand.vue](src/components/Hand.vue), `sortHand` in `shared/cards.js`,
    testato): per seme, dalla più bassa alla più alta, alternando semi neri e rossi quando si può. Solo un tocco, mai automatico.
+   Dal 20/12 sono due: "Ordina · **basse prima** · **alte prima**" (`sortHand(cards, { descending: true })` = lo stesso
+   ordine al contrario, chiesto da alcuni amici).
    **PWA** (09/12): il sito si installa come app (`vite-plugin-pwa` in [vite.config.js](vite.config.js), `registerType: 'autoUpdate'`).
    Il service worker salva solo l'app (html, js, css, font, icone); `/parties/*` e `/api/*` passano sempre dalla rete
    (`navigateFallbackDenylist`). Senza rete l'app si apre ma non si gioca. L'icona (proposta B del mockup: 7 di picche e 7 di
@@ -284,10 +286,19 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    di base aperta) e la chat è sempre aperta in fondo con le parole come pulsanti ([SayBox.vue](src/components/SayBox.vue)
    `inline`; `sette-chat-open`). Su telefono e in verticale restano il pannello sopra il tavolo (`rankPanel`,
    `sette-rank-open`, stati separati così girando il tablet non copre il tavolo) e il fumetto flottante. L'azione del momento
-   non si schiaccia mai (la colonna scorre). **Parole della chat**: ognuno ha le sue, salvate sul dispositivo
-   ([src/lib/quickWords.js](src/lib/quickWords.js), `sette-quick-words`, max 16, quelle iniziali sono quelle scelte da John);
-   si gestiscono in [QuickWordsDialog.vue](src/components/QuickWordsDialog.vue) (aggiungi, sposta, togli, "Rimetti quelle
-   iniziali"), aperta da "Parole della chat" in sala d'attesa, dall'ingranaggio e da "Modifica" nella chat. **Continuare da un
+   non si schiaccia mai (la colonna scorre). **Parole della chat** (rivisto 20/12): **uguali per tutti, le decide solo John**.
+   Stanno nel Durable Object `Gate` (`getWords`/`setWords`, stesso PIN del creatore e stesso blocco dopo 5 errori):
+   `GET /api/words` (senza nulla salvato: `DEFAULT_WORDS`) e `POST /api/words { pin, words }`; pulizia con `tidyWords` in
+   `protocol.js` (max `MAX_WORDS` 16, testata). App: [src/lib/quickWords.js](src/lib/quickWords.js) (copia in
+   `sette-words-cache`, `refreshWords()` a ogni ingresso in una stanza). "Parole della chat" (sala d'attesa, ingranaggio) e
+   "Modifica" nella chat si vedono solo sul **dispositivo del creatore** (`isOwner`, localStorage `sette-owner`: diventa
+   tale creando una stanza con il PIN o salvando le parole). La finestra
+   [QuickWordsDialog.vue](src/components/QuickWordsDialog.vue) chiede il PIN del creatore la prima volta (resta solo in
+   memoria finché la pagina è aperta, mai salvato; creando una stanza è già dato), poi ogni modifica vale subito per tutti;
+   gli altri la ricevono al prossimo ingresso nella stanza. **Colonna su schermo largo**: in cima un riquadro a sé con le
+   interazioni principali (`.dock-main`: dichiarate, dichiarazione/carte/raccogli/distribuisci, le tue prese; bordo
+   arancione quando tocca a te), sotto, staccate e senza arancione, le schede e classifica/chat. Fuori dallo schermo largo
+   `.dock-main` è `display: contents`. **Continuare da un
    altro dispositivo** (anche a partita iniziata): il giocatore chiede un codice (`C.LINK_CODE` → `S.LINK_CODE { code,
    expiresAt }`: 6 cifre, vale 10 minuti, una volta sola, `state.links`), dall'ingranaggio "Gioca da un altro dispositivo" o
    da "Altro dispositivo" in sala d'attesa ([LinkDeviceDialog.vue](src/components/LinkDeviceDialog.vue), anche come link

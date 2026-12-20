@@ -1,7 +1,7 @@
 // Worker Cloudflare: instrada /parties/room/<CODICE> alla stanza (Durable Object) con quel codice,
 // /api/profile/* ai profili con PIN, /api/rooms alla creazione delle stanze (PIN del creatore). Tutto il resto (l'app) lo servono gli "assets" configurati in wrangler.jsonc.
 import { routePartykitRequest } from 'partyserver';
-import { cleanName } from '../shared/protocol.js';
+import { cleanName, tidyWords, DEFAULT_WORDS } from '../shared/protocol.js';
 import { isValidPin, profileKey } from '../shared/profile.js';
 import { MAINTENANCE } from '../shared/maintenance.js';
 
@@ -55,6 +55,24 @@ async function createRoomApi(request, env) {
    return json(result, result.error ? (STATUS[result.error] ?? 400) : 200);
 }
 
+/** GET /api/words: le parole della chat per tutti. POST /api/words { pin, words }: le cambia il creatore. */
+async function wordsApi(request, env) {
+   const gate = env.Gate.get(env.Gate.idFromName('gate'));
+   if (request.method === 'GET') return json({ words: (await gate.getWords()) ?? DEFAULT_WORDS });
+   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+   if (Number(request.headers.get('content-length') ?? 0) > 4096) return json({ error: 'bad_request' }, 400);
+   let body = null;
+   try {
+      body = await request.json();
+   } catch {
+      // corpo non valido: sotto
+   }
+   const words = tidyWords(body?.words);
+   if (!isValidPin(body?.pin) || !words) return json({ error: 'bad_request' }, 400);
+   const result = await gate.setWords(body.pin, env.CREATE_PIN, words);
+   return json(result, result.error ? (STATUS[result.error] ?? 400) : 200);
+}
+
 /** GET /api/history: le ultime partite finite, dalla più recente. */
 async function historyApi(request, env) {
    if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
@@ -73,6 +91,7 @@ export default {
       if (pathname === '/api/profile/login') return profileApi(request, env, 'login');
       if (pathname === '/api/rooms') return createRoomApi(request, env);
       if (pathname === '/api/history') return historyApi(request, env);
+      if (pathname === '/api/words') return wordsApi(request, env);
       return (await routePartykitRequest(request, env)) ?? new Response('Not found', { status: 404 });
    },
 };

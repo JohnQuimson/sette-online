@@ -41,8 +41,9 @@ function fanStyle(index) {
    return { rotate: `${(t * step).toFixed(2)}deg`, translate: `0 ${(t * t * 0.8).toFixed(1)}px` };
 }
 
-// "Ordina carte": per seme, dalla più bassa alla più alta, alternando semi neri e rossi
-const sortHandNow = () => (order.value = sortHand(props.cards).map(idOf));
+// "Ordina": per seme, alternando semi neri e rossi; "basse prima" (dalla più bassa alla più alta) o "alte prima"
+// (lo stesso ordine al contrario). Solo un tocco, mai automatico.
+const sortHandNow = (descending = false) => (order.value = sortHand(props.cards, { descending }).map(idOf));
 
 // ---------- tocco e trascinamento ----------
 
@@ -108,7 +109,15 @@ function key(event, card) {
 
 <template>
    <div class="hand-wrap">
-      <button v-if="cards.length > 1" type="button" class="sort-btn" @click="sortHandNow">Ordina carte</button>
+      <div v-if="cards.length > 1" class="sort-btn" role="group" aria-label="Ordina le carte">
+         <span class="sort-label">Ordina</span>
+         <button type="button" title="Per seme, dalla più bassa alla più alta" @click="sortHandNow(false)">
+            basse prima
+         </button>
+         <button type="button" title="Per seme, dalla più alta alla più bassa" @click="sortHandNow(true)">
+            alte prima
+         </button>
+      </div>
       <div class="hand" :style="{ '--n': ordered.length }" role="group" aria-label="Le tue carte">
          <div
             v-for="(c, i) in ordered"
@@ -159,15 +168,33 @@ function key(event, card) {
    top: -6px;
    right: 0;
    z-index: 6;
-   padding: 5px 12px;
+   display: flex;
+   align-items: center;
+   padding: 2px 2px 2px 10px;
    border-radius: 999px;
    border: 1px solid var(--c-line-strong);
    background: var(--c-surface);
    color: var(--c-muted);
-   font: inherit;
    font-size: 0.75rem;
    font-weight: 600;
+}
+
+.sort-label {
+   margin-right: 4px;
+}
+
+.sort-btn button {
+   padding: 3px 9px;
+   border: 0;
+   border-radius: 999px;
+   background: transparent;
+   color: var(--c-text);
+   font: inherit;
    cursor: pointer;
+}
+
+.sort-btn button:hover {
+   background: var(--c-surface-2);
 }
 
 /* Quando le carte riempiono tutta la larghezza (tablet in verticale) "Ordina carte" coprirebbe l'ultima carta:
@@ -184,11 +211,7 @@ function key(event, card) {
    }
 }
 
-.sort-btn:hover {
-   color: var(--c-text);
-}
-
-.sort-btn:focus-visible {
+.sort-btn button:focus-visible {
    outline: none;
    box-shadow: 0 0 0 3px var(--c-focus);
 }

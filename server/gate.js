@@ -3,6 +3,8 @@
 // Una stanza senza giocatori che non ha un codice valido non esiste: chi apre un codice inventato non la crea.
 //
 // Il PIN è corto: la vera difesa è il blocco dopo troppi errori (stesse regole dei profili).
+//
+// Qui stanno anche le parole della chat rapida, uguali per tutti: le legge chiunque, le cambia solo chi ha il PIN.
 import { DurableObject } from 'cloudflare:workers';
 import { MAX_FAILS, lockSeconds } from '../shared/profile.js';
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '../shared/protocol.js';
@@ -31,36 +33,59 @@ export class Gate extends DurableObject {
       return (await this.ctx.storage.get(KEY)) ?? { fails: 0, locks: 0, lockedUntil: 0, pending: {} };
    }
 
+   /** Controlla il PIN del creatore con il blocco dopo troppi errori. null se è giusto, altrimenti l'errore (già salvato). */
+   async checkPin(g, pin, expected) {
+      if (typeof expected !== 'string' || !expected) return { error: 'not_configured' };
+      const now = Date.now();
+      if (g.lockedUntil > now) return { error: 'locked', retryInSeconds: Math.ceil((g.lockedUntil - now) / 1000) };
+      if (!sameHash(await digest(pin), await digest(expected))) {
+         g.fails += 1;
+         let result = { error: 'wrong_pin', attemptsLeft: MAX_FAILS - g.fails };
+         if (g.fails >= MAX_FAILS) {
+            const seconds = lockSeconds(g.locks);
+            g.lockedUntil = now + seconds * 1000;
+            g.locks += 1;
+            g.fails = 0;
+            result = { error: 'locked', retryInSeconds: seconds };
+         }
+         await this.ctx.storage.put(KEY, g);
+         return result;
+      }
+      g.fails = 0;
+      g.locks = 0;
+      return null;
+   }
+
    /** Verifica il PIN del creatore (`expected`, dal segreto del Worker) e, se è giusto, riserva un codice stanza. */
    async create(pin, expected) {
       return this.ctx.blockConcurrencyWhile(async () => {
-         if (typeof expected !== 'string' || !expected) return { error: 'not_configured' };
          const g = await this.load();
+         const denied = await this.checkPin(g, pin, expected);
+         if (denied) return denied;
          const now = Date.now();
-         if (g.lockedUntil > now) return { error: 'locked', retryInSeconds: Math.ceil((g.lockedUntil - now) / 1000) };
-
-         if (!sameHash(await digest(pin), await digest(expected))) {
-            g.fails += 1;
-            let result = { error: 'wrong_pin', attemptsLeft: MAX_FAILS - g.fails };
-            if (g.fails >= MAX_FAILS) {
-               const seconds = lockSeconds(g.locks);
-               g.lockedUntil = now + seconds * 1000;
-               g.locks += 1;
-               g.fails = 0;
-               result = { error: 'locked', retryInSeconds: seconds };
-            }
-            await this.ctx.storage.put(KEY, g);
-            return result;
-         }
-
-         g.fails = 0;
-         g.locks = 0;
          for (const [code, until] of Object.entries(g.pending)) if (until <= now) delete g.pending[code];
          let code = randomCode();
          while (g.pending[code]) code = randomCode();
          g.pending[code] = now + PENDING_MS;
          await this.ctx.storage.put(KEY, g);
          return { ok: true, code };
+      });
+   }
+
+   /** Le parole della chat (null se il creatore non le ha mai cambiate: valgono quelle di base). */
+   async getWords() {
+      return (await this.load()).words ?? null;
+   }
+
+   /** Il creatore cambia le parole della chat per tutti. `words` è già pulita (tidyWords). */
+   async setWords(pin, expected, words) {
+      return this.ctx.blockConcurrencyWhile(async () => {
+         const g = await this.load();
+         const denied = await this.checkPin(g, pin, expected);
+         if (denied) return denied;
+         g.words = words;
+         await this.ctx.storage.put(KEY, g);
+         return { ok: true, words };
       });
    }
 

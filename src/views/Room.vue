@@ -14,6 +14,9 @@ import { connectRoom } from '@/lib/room.js';
 import { getSavedName, saveName, isProfile, logout, adoptIdentity } from '@/lib/identity.js';
 import LinkDeviceDialog from '@/components/LinkDeviceDialog.vue';
 import QuickWordsDialog from '@/components/QuickWordsDialog.vue';
+import { isOwner, refreshWords } from '@/lib/quickWords.js';
+
+refreshWords(); // le parole della chat le decide il creatore: si rileggono a ogni ingresso nella stanza
 import HistoryList from '@/components/HistoryList.vue';
 
 const props = defineProps({ code: { type: String, required: true } });
@@ -358,7 +361,7 @@ onBeforeUnmount(() => {
                   </svg>
                   Storico partite
                </button>
-               <button type="button" class="link history-link" @click="wordsOpen = true">
+               <button v-if="isOwner" type="button" class="link history-link" @click="wordsOpen = true">
                   <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                      <path
                         d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"
@@ -488,6 +491,7 @@ onBeforeUnmount(() => {
             @kick="kickPlayer"
             @reveal="showCards"
             @history="openHistory"
+            :can-edit-words="isOwner"
             @words="wordsOpen = true"
             @link-device="openLinkDevice"
          />

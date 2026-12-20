@@ -48,6 +48,11 @@ describe('ordinare la mano', () => {
       expect(ids(sortHand(hand(['AC', '2S', 'KS'])))).toEqual(['2S', 'KS', 'AC']);
    });
 
+   it('"alte prima" è lo stesso ordine al contrario', () => {
+      const cards = hand(['KS', '2H', 'AC', '10S', '9D', '3C', 'QH']);
+      expect(ids(sortHand(cards, { descending: true }))).toEqual(['9D', 'AC', '3C', 'QH', '2H', 'KS', '10S']);
+   });
+
    it('non cambia la mano ricevuta', () => {
       const cards = hand(['KS', '2S']);
       sortHand(cards);
