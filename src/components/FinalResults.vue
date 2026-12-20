@@ -379,7 +379,7 @@ onBeforeUnmount(() => {
    height: 44px;
    margin-bottom: 4px;
    border-radius: 50%;
-   color: #121316;
+   color: #14110d;
    font-size: 1.15rem;
    font-weight: 800;
    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
@@ -410,7 +410,7 @@ onBeforeUnmount(() => {
    height: 44px;
    margin-bottom: 4px;
    border-radius: 50%;
-   color: #121316;
+   color: #14110d;
    font-size: 1.15rem;
    font-weight: 800;
    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);

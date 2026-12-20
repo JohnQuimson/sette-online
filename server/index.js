@@ -1,7 +1,7 @@
 // Worker Cloudflare: instrada /parties/room/<CODICE> alla stanza (Durable Object) con quel codice,
 // /api/profile/* ai profili con PIN, /api/rooms alla creazione delle stanze (PIN del creatore). Tutto il resto (l'app) lo servono gli "assets" configurati in wrangler.jsonc.
 import { routePartykitRequest } from 'partyserver';
-import { cleanName, tidyWords, DEFAULT_WORDS } from '../shared/protocol.js';
+import { cleanName, tidyWords, DEFAULT_WORDS, tidyRoster, cleanLook, DEFAULT_LOOK } from '../shared/protocol.js';
 import { isValidPin, profileKey } from '../shared/profile.js';
 import { MAINTENANCE } from '../shared/maintenance.js';
 
@@ -73,6 +73,42 @@ async function wordsApi(request, env) {
    return json(result, result.error ? (STATUS[result.error] ?? 400) : 200);
 }
 
+async function readBody(request, max) {
+   if (Number(request.headers.get('content-length') ?? 0) > max) return null;
+   try {
+      return await request.json();
+   } catch {
+      return null;
+   }
+}
+
+/** GET /api/site: parole della chat, rubrica degli amici e aspetto, per tutti (servono all'avvio dell'app). */
+async function siteApi(request, env) {
+   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+   const site = await env.Gate.get(env.Gate.idFromName('gate')).getSite();
+   return json({
+      words: site.words ?? DEFAULT_WORDS,
+      roster: site.roster ?? [],
+      look: cleanLook(site.look ?? DEFAULT_LOOK),
+   });
+}
+
+/** POST /api/roster { pin, names } e POST /api/look { pin, look }: li cambia il creatore. POST /api/admin { pin }: controlla il PIN. */
+async function adminApi(request, env, what) {
+   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+   const body = await readBody(request, 8192);
+   if (!body || !isValidPin(body.pin)) return json({ error: 'bad_request' }, 400);
+   const gate = env.Gate.get(env.Gate.idFromName('gate'));
+   let result;
+   if (what === 'check') result = await gate.checkOnly(body.pin, env.CREATE_PIN);
+   else if (what === 'roster') {
+      const names = tidyRoster(body.names);
+      if (!names) return json({ error: 'bad_request' }, 400);
+      result = await gate.setSite(body.pin, env.CREATE_PIN, 'roster', names);
+   } else result = await gate.setSite(body.pin, env.CREATE_PIN, 'look', cleanLook(body.look));
+   return json(result, result.error ? (STATUS[result.error] ?? 400) : 200);
+}
+
 /** GET /api/history: le ultime partite finite, dalla più recente. */
 async function historyApi(request, env) {
    if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
@@ -92,6 +128,10 @@ export default {
       if (pathname === '/api/rooms') return createRoomApi(request, env);
       if (pathname === '/api/history') return historyApi(request, env);
       if (pathname === '/api/words') return wordsApi(request, env);
+      if (pathname === '/api/site') return siteApi(request, env);
+      if (pathname === '/api/admin') return adminApi(request, env, 'check');
+      if (pathname === '/api/roster') return adminApi(request, env, 'roster');
+      if (pathname === '/api/look') return adminApi(request, env, 'look');
       return (await routePartykitRequest(request, env)) ?? new Response('Not found', { status: 404 });
    },
 };

@@ -4,6 +4,8 @@ import { cleanName, MAX_NAME_LENGTH, isLinkCode, LINK_CODE_LENGTH } from '@share
 import { isValidPin, PIN_MIN, PIN_MAX } from '@shared/profile.js';
 import { registerProfile, loginProfile } from '@/lib/profile.js';
 import { setIdentity } from '@/lib/identity.js';
+import { roster } from '@/lib/site.js';
+import { seatColor } from '@/lib/seats.js';
 
 // Come entri in stanza: da ospite (solo il nome) oppure con un profilo (nome + PIN), che ti fa ritrovare lo
 // stesso giocatore da qualsiasi dispositivo.
@@ -29,6 +31,13 @@ const pin = ref('');
 const pin2 = ref('');
 const busy = ref(false);
 const error = ref('');
+
+// "Chi sei?": se il creatore ha una rubrica degli amici, si tocca il proprio nome (ci si fida: nessun controllo).
+// Chi non è in elenco scrive il nome come prima.
+const manual = ref(false);
+const watching = ref(false); // "Voglio solo guardare": il prossimo nome toccato entra a guardare
+const pick = computed(() => roster.value.length > 0 && mode.value === 'guest' && !manual.value);
+const pickName = (n) => emit('join', n, { spectator: props.spectateOnly || watching.value });
 
 const needsPin = computed(() => mode.value === 'login' || mode.value === 'create');
 const submitLabel = computed(() =>
@@ -101,7 +110,21 @@ async function submit() {
 
 <template>
    <form class="panel join" novalidate @submit.prevent="submit">
-      <div v-if="!spectateOnly && mode !== 'code'" class="tabs" role="tablist" aria-label="Come vuoi entrare">
+      <!-- Chi sei? Un tocco sul proprio nome -->
+      <div v-if="pick" class="who">
+         <h2 class="who-title">Chi sei?</h2>
+         <div class="names">
+            <button v-for="(n, i) in roster" :key="n" type="button" class="name-tile" @click="pickName(n)">
+               <span class="tile-ava" :style="{ background: seatColor(i) }" aria-hidden="true">{{
+                  n[0].toUpperCase()
+               }}</span>
+               <span class="tile-name">{{ n }}</span>
+            </button>
+         </div>
+         <p v-if="watching || spectateOnly" class="muted watch-note">Tocca il tuo nome per guardare senza giocare.</p>
+      </div>
+
+      <div v-if="!pick && !spectateOnly && mode !== 'code'" class="tabs" role="tablist" aria-label="Come vuoi entrare">
          <button
             v-for="m in MODES"
             :id="'tab-' + m.id"
@@ -117,7 +140,7 @@ async function submit() {
          </button>
       </div>
 
-      <p class="intro muted">
+      <p v-if="!pick" class="intro muted">
          <template v-if="spectateOnly">
             Stai per guardare la partita senza giocare: non vedrai le carte di nessuno.
          </template>
@@ -148,7 +171,7 @@ async function submit() {
          />
       </div>
 
-      <div v-else class="field">
+      <div v-else-if="!pick" class="field">
          <label for="player-name">{{ mode === 'guest' ? 'Come ti chiami?' : 'Nome del profilo' }}</label>
          <input
             id="player-name"
@@ -190,15 +213,24 @@ async function submit() {
 
       <p v-if="error || (mode === 'code' && linkError)" class="alert" role="alert">{{ error || linkError }}</p>
 
-      <button type="submit" class="btn btn-primary btn-lg" :disabled="busy">
+      <button v-if="!pick" type="submit" class="btn btn-primary btn-lg" :disabled="busy">
          {{ busy ? 'Un attimo…' : submitLabel }}
       </button>
 
       <!-- Alternativa a giocare: guardare soltanto -->
       <button v-if="spectateOnly" type="button" class="link" @click="emit('play-instead')">Voglio giocare</button>
+      <template v-else-if="pick">
+         <button type="button" class="link" @click="watching = !watching">
+            {{ watching ? 'No, voglio giocare' : 'Voglio solo guardare' }}
+         </button>
+         <button type="button" class="link" @click="manual = true">Non sei in elenco? Scrivi il tuo nome</button>
+      </template>
       <button v-else-if="mode === 'guest'" type="button" class="link" @click="watchOnly">Entra solo a guardare</button>
       <button v-if="!spectateOnly && mode !== 'code'" type="button" class="link" @click="choose('code')">
          Stai già giocando da un altro dispositivo?
+      </button>
+      <button v-if="manual && mode === 'guest' && roster.length" type="button" class="link" @click="manual = false">
+         Torna all'elenco dei nomi
       </button>
       <button v-if="mode === 'code'" type="button" class="link" @click="choose('guest')">Entra in un altro modo</button>
    </form>
@@ -260,5 +292,70 @@ async function submit() {
    border: 1px solid var(--c-danger-line);
    color: var(--c-danger);
    font-weight: 600;
+}
+
+.who {
+   display: flex;
+   flex-direction: column;
+   gap: 14px;
+}
+
+.who-title {
+   margin: 0;
+   font-size: 1.7rem;
+}
+
+.names {
+   display: grid;
+   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+   gap: 8px;
+}
+
+.name-tile {
+   display: flex;
+   align-items: center;
+   gap: 10px;
+   min-height: 56px;
+   padding: 8px 12px;
+   border-radius: 14px;
+   border: 1px solid var(--c-line-strong);
+   background: var(--c-bg);
+   color: var(--c-text);
+   font: inherit;
+   font-weight: 700;
+   text-align: left;
+   cursor: pointer;
+   transition: border-color 0.15s ease;
+}
+
+.name-tile:hover {
+   border-color: var(--c-accent);
+}
+
+.name-tile:focus-visible {
+   outline: 2px solid var(--c-focus);
+   outline-offset: 2px;
+}
+
+.tile-ava {
+   display: grid;
+   place-items: center;
+   flex-shrink: 0;
+   width: 36px;
+   height: 36px;
+   border-radius: 30%;
+   color: #14110d;
+   font-family: var(--font-display);
+   font-weight: 800;
+}
+
+.tile-name {
+   min-width: 0;
+   overflow-wrap: anywhere;
+}
+
+.watch-note {
+   margin: 0;
+   font-size: 0.9rem;
 }
 </style>

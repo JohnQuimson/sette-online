@@ -608,8 +608,8 @@ p {
    position: absolute;
    inset: 12% 8%;
    border-radius: 999px;
-   background: radial-gradient(ellipse at 50% 42%, #23704a 0%, #1a5a3b 60%, #134430 100%);
-   border: 6px solid #3a2417;
+   background: var(--felt);
+   border: 6px solid var(--rail);
 }
 
 .turn-arrow {

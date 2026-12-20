@@ -1,5 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { cleanSay, MAX_SAY_LENGTH, tidyWords, MAX_WORDS } from './protocol.js';
+import {
+   cleanSay,
+   MAX_SAY_LENGTH,
+   tidyWords,
+   MAX_WORDS,
+   tidyRoster,
+   cleanLook,
+   DEFAULT_LOOK,
+   MAX_ROSTER,
+} from './protocol.js';
 
 describe('tidyWords (parole della chat)', () => {
    it('pulisce, toglie vuoti e doppioni e tiene al massimo MAX_WORDS', () => {
@@ -29,5 +38,27 @@ describe('cleanSay (nuvolette)', () => {
       expect(cleanSay('   ')).toBe('');
       expect(cleanSay(null)).toBe('');
       expect(cleanSay(undefined)).toBe('');
+   });
+});
+
+describe('rubrica e aspetto', () => {
+   it('pulisce la rubrica: spazi, doppioni senza badare alle maiuscole, massimo', () => {
+      expect(tidyRoster(['  Sara ', 'sara', 'Luca  Bianchi', '', 3, 'Marco'])).toEqual([
+         'Sara',
+         'Luca Bianchi',
+         'Marco',
+      ]);
+      expect(tidyRoster('Sara')).toBeNull();
+      expect(tidyRoster(Array.from({ length: 60 }, (_, i) => 'N' + i))).toHaveLength(MAX_ROSTER);
+   });
+
+   it("tiene solo colori e scelte validi dell'aspetto", () => {
+      expect(cleanLook(null)).toEqual(DEFAULT_LOOK);
+      const look = cleanLook({ felt: '#0A3B2C', rail: 'red', pattern: 'quadri', numbers: 'gotici', extra: 1 });
+      expect(look.felt).toBe('#0a3b2c');
+      expect(look.rail).toBe(DEFAULT_LOOK.rail);
+      expect(look.pattern).toBe('quadri');
+      expect(look.numbers).toBe('moderni');
+      expect(look.extra).toBeUndefined();
    });
 });

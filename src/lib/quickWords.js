@@ -41,6 +41,12 @@ function use(words) {
    write(CACHE_KEY, JSON.stringify(words));
 }
 
+/** Parole arrivate con il resto delle scelte del sito (/api/site). */
+export function applyWords(list) {
+   const words = tidyWords(list);
+   if (words) use(words);
+}
+
 /** Rilegge le parole dal server (all'ingresso in una stanza). Senza rete restano quelle che c'erano. */
 export async function refreshWords() {
    try {
@@ -62,6 +68,7 @@ export const isOwner = ref(read(OWNER_KEY) === '1');
 // Il PIN resta solo in memoria finché la pagina è aperta (mai salvato), così non lo si riscrive a ogni modifica
 let sessionPin = null;
 export const hasSessionPin = () => sessionPin !== null;
+export const getSessionPin = () => sessionPin;
 
 /** Chiamata quando il PIN del creatore si è rivelato giusto (stanza creata). */
 export function rememberOwner(pin) {

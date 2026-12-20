@@ -295,7 +295,9 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    tale creando una stanza con il PIN o salvando le parole). La finestra
    [QuickWordsDialog.vue](src/components/QuickWordsDialog.vue) chiede il PIN del creatore la prima volta (resta solo in
    memoria finché la pagina è aperta, mai salvato; creando una stanza è già dato), poi ogni modifica vale subito per tutti;
-   gli altri la ricevono al prossimo ingresso nella stanza. **Colonna su schermo largo**: in cima un riquadro a sé con le
+   gli altri la ricevono al prossimo ingresso nella stanza. **Pausa disattivata** (20/12, John non la usa): il pulsante
+   è commentato in `Game.vue` e `setPause` in `server/room.js` rifiuta di mettere in pausa (riprendere funziona ancora);
+   tutto il resto del codice della pausa è rimasto. Per rimetterla: cercare "PAUSA DISATTIVATA" nei due file. **Colonna su schermo largo**: in cima un riquadro a sé con le
    interazioni principali (`.dock-main`: dichiarate, dichiarazione/carte/raccogli/distribuisci, le tue prese; bordo
    arancione quando tocca a te), sotto, staccate e senza arancione, le schede e classifica/chat. Fuori dallo schermo largo
    `.dock-main` è `display: contents`. **Continuare da un
@@ -311,6 +313,27 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    solo i punti; "prese" sparisce sui tavoli piccoli); sul telefono in verticale le carte giocate stanno lontane da briscola
    e mazzo; tabellone con colonne uguali; sala d'attesa: "Non pronto", nomi che non si spezzano a metà, su telefono
    Pronto/Avvia fissi in fondo; tablet in verticale con la striscia sotto il tavolo su una riga.
+   **Restyling "Notte"** (20/12, dal canvas https://claude.ai/artifact/8NaKg1cWjvb9fsSX2tUJCd): sfondo nero caldo, accento
+   giallo `#f5c451` (non più arancione), panno bordeaux `--felt` con bordo scuro `--rail`, carte avorio, dorso rosso a righe.
+   Font **Inter** (testi) e **Bricolage Grotesque** (titoli, numeri, carte, la scritta "sette" minuscola); "classici" per i
+   numeri delle carte = Fraunces. Tutti i colori derivati dall'accento con `color-mix` in `theme.css`, così basta cambiare
+   `--c-accent`. Colori dei posti nuovi in `seats.js`. **Su PC largo** (`wide`: orizzontale, almeno 1200×600) tre colonne:
+   classifica viva a sinistra (`rank-rail`, con dichiarate/prese a pallini e ±punti dell'ultimo turno, "In palio", link al
+   tabellone), tavolo e mano al centro, a destra il riquadro dell'azione ("Tocca a te · Gioca una carta · Rispondi a cuori.")
+   e "Le tue prese"; la chat è sempre il fumetto sul tavolo. Mano: le carte giocabili salgono, le altre scendono e si
+   ingrigiscono. **Tempo per mossa tolto** (`TURN_TIMER = false` in `server/room.js`, il server rifiuta `turnSeconds`; per
+   rimetterlo cercare "TEMPO DISATTIVATO"). **Sala d'attesa**: i giocatori seduti intorno a un tavolo quando il pannello è
+   largo almeno 600px (container query `lobby`; altrimenti elenco), in mezzo "Mancano N pronti"; "Sono pronto" grande per
+   tutti, l'host ha il link "Avvia lo stesso"; "Aggiungi un bot" in alto. **"Il mio tavolo"** (solo su questo dispositivo,
+   [src/lib/prefs.js](src/lib/prefs.js)): carte piccole/grandi e azioni a destra/sinistra (per i mancini). **Admin**
+   (`/admin`, [Admin.vue](src/views/Admin.vue)): PIN del creatore (`POST /api/admin`, stesso blocco), poi **Aspetto per tutti**
+   (panno, bordo, dorso e motivo righe/quadri/tinta, fronte, numeri moderni/classici, colore del "tocca a te", con anteprima),
+   **Amici** (rubrica: aggiungi, rinomina, togli) e **Parole della chat**. Tutto nel Durable Object `Gate` (`getSite`/`setSite`),
+   `GET /api/site` lo dà a tutti all'avvio ([src/lib/site.js](src/lib/site.js) mette l'aspetto come variabili CSS; copia in
+   `sette-site-cache`); pulizia con `tidyRoster`/`cleanLook` in `protocol.js` (testate). Link "Admin" in fondo alla Home e
+   nell'ingranaggio (in un'altra scheda) solo sul dispositivo del creatore. **"Chi sei?"**: se c'è la rubrica, all'ingresso si
+   tocca il proprio nome (ci si fida: nessun controllo, come da scelta di John); "Non sei in elenco? Scrivi il tuo nome" e
+   "Voglio solo guardare" restano.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).
@@ -332,8 +355,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
 - Si gioca soprattutto da **PC, tablet e iPad** (anche in orizzontale): il layout è ottimizzato per questi schermi,
   con target tattili grandi. Almeno un amico gioca dal **telefono**, soprattutto in orizzontale: deve essere comodo
   anche lì (provato a 667×320 e 844×340, cioè iPhone con le barre di Safari).
-- Stile "Sera": **solo scuro** (il tema chiaro è stato tolto), accento arancione `#ff8a3d`, font Manrope (non gli
-  piaceva Space Grotesk), carte da poker classiche (token in [src/theme.css](src/theme.css)).
+- Stile "Notte" (dal 20/12): **solo scuro**, accento giallo `#f5c451` (l'admin può cambiarlo), font Inter + Bricolage
+  Grotesque (non gli piaceva Space Grotesk), carte minimali avorio (token in [src/theme.css](src/theme.css)).
 - Ama le interazioni immediate: un tocco su un numero salva e passa al prossimo, senza pulsanti Avanti/Indietro.
   Le azioni secondarie vanno come link di testo, non come pulsanti.
 - Fai commit solo quando lo chiede.

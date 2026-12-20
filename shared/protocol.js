@@ -123,3 +123,49 @@ export function cleanName(name) {
       .replace(/\s+/g, ' ')
       .slice(0, MAX_NAME_LENGTH);
 }
+
+// ---------- Rubrica degli amici e aspetto del sito: li decide solo il creatore (pagina /admin, con il suo PIN) ----------
+
+export const MAX_ROSTER = 40;
+
+/** Nomi della rubrica puliti (come i nomi dei giocatori), senza doppioni (maiuscole comprese); null se non è una lista. */
+export function tidyRoster(list) {
+   if (!Array.isArray(list)) return null;
+   const out = [];
+   const seen = new Set();
+   for (const n of list) {
+      if (typeof n !== 'string') continue;
+      const clean = cleanName(n);
+      const key = clean.toLowerCase();
+      if (clean && !seen.has(key)) {
+         seen.add(key);
+         out.push(clean);
+      }
+   }
+   return out.slice(0, MAX_ROSTER);
+}
+
+// Aspetto di base: panno bordeaux, bordo scuro, dorso rosso a righe, accento giallo (il canvas "Notte")
+export const DEFAULT_LOOK = {
+   felt: '#5e1b26',
+   rail: '#1e1512',
+   back: '#b8323c',
+   pattern: 'righe', // righe | quadri | tinta
+   face: '#fbf7ef',
+   numbers: 'moderni', // moderni | classici
+   accent: '#f5c451',
+};
+const LOOK_COLORS = ['felt', 'rail', 'back', 'face', 'accent'];
+const LOOK_CHOICES = { pattern: ['righe', 'quadri', 'tinta'], numbers: ['moderni', 'classici'] };
+
+/** L'aspetto pulito: ogni valore non valido torna quello di base. */
+export function cleanLook(look) {
+   const out = { ...DEFAULT_LOOK };
+   if (!look || typeof look !== 'object') return out;
+   for (const k of LOOK_COLORS) {
+      const v = look[k];
+      if (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)) out[k] = v.toLowerCase();
+   }
+   for (const [k, allowed] of Object.entries(LOOK_CHOICES)) if (allowed.includes(look[k])) out[k] = look[k];
+   return out;
+}

@@ -465,34 +465,16 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 /* Il tavolo da poker: forma a stadio (lati dritti e due semicerchi), bordo imbottito scuro con un filo di legno,
    panno verde e la riga chiara interna dove si posano le carte */
 .felt {
-   --rail: clamp(9px, 2.2cqw, 22px);
+   --rail-w: clamp(9px, 2cqw, 16px);
    position: absolute;
    inset: 9% 6%;
    border-radius: 9999px;
-   /* panno verde dentro, bordo in legno fuori */
-   border: var(--rail) solid transparent;
-   background:
-      var(--felt) padding-box,
-      var(--wood) border-box;
+   /* panno dentro, bordo fuori: colori piatti, scelti dall'admin (--felt, --rail) */
+   border: var(--rail-w) solid var(--rail);
+   background: var(--felt);
    box-shadow:
-      0 0 0 1px #1a0f08,
-      0 24px 60px rgba(0, 0, 0, 0.6),
-      /* il bordo fa ombra sul panno */ inset 0 0 0 1px rgba(0, 0, 0, 0.5),
-      inset 0 0 50px rgba(0, 0, 0, 0.5);
-}
-
-/* il riflesso sul bordo imbottito */
-.felt::before {
-   content: '';
-   position: absolute;
-   inset: calc(var(--rail) * -1);
-   border-radius: inherit;
-   border: var(--rail) solid transparent;
-   background: linear-gradient(180deg, rgba(255, 220, 180, 0.18), rgba(255, 255, 255, 0) 45%) border-box;
-   mask:
-      linear-gradient(#000 0 0) padding-box exclude,
-      linear-gradient(#000 0 0) border-box;
-   pointer-events: none;
+      0 0 0 1px rgba(255, 255, 255, 0.08),
+      0 30px 60px rgba(0, 0, 0, 0.55);
 }
 
 /* la riga chiara interna, come sui tavoli veri */
@@ -674,10 +656,10 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    display: flex;
    align-items: center;
    gap: 9px;
-   border-radius: 16px;
-   background: rgba(14, 16, 20, 0.9);
+   border-radius: 14px;
+   background: var(--c-panel);
    border: 1px solid var(--c-line-strong);
-   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
    overflow: hidden;
 }
 
@@ -688,10 +670,11 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    flex-shrink: 0;
    width: clamp(28px, 4cqw, 40px);
    aspect-ratio: 1;
-   border-radius: 50%;
-   color: #121316;
+   border-radius: 30%;
+   color: #14110d;
+   font-family: var(--font-display);
    font-weight: 800;
-   font-size: clamp(0.85rem, 1.6cqw, 1.05rem);
+   font-size: clamp(0.9rem, 1.7cqw, 1.15rem);
 }
 
 .txt {
@@ -730,7 +713,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 }
 
 .chip.me {
-   border-color: var(--c-accent-line);
+   border-color: var(--c-line-strong);
 }
 
 .chip.offline {
@@ -739,21 +722,19 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
 .chip.turn {
    border-color: var(--c-accent);
-   background: var(--c-accent-bg);
-   box-shadow: 0 0 0 2px var(--c-accent);
+   box-shadow: 0 0 0 1px var(--c-accent);
 }
 
-/* Ha preso l'ultima presa */
+/* Ha preso l'ultima presa: la stella accanto al nome basta */
 .chip.last {
-   background: var(--c-accent);
-   border-color: var(--c-accent);
-   color: var(--c-accent-ink);
+   border-color: var(--c-accent-line);
 }
 
 .nm {
    max-width: 100%;
    font-weight: 700;
    font-size: var(--name-size);
+   letter-spacing: -0.01em;
    overflow: hidden;
    text-overflow: ellipsis;
    white-space: nowrap;
@@ -771,17 +752,9 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    font-size: 0.9rem;
 }
 
-.chip.last .st,
-.chip.last .st b {
-   color: var(--c-accent-ink);
-}
-
-.chip.last .ava {
-   box-shadow: 0 0 0 2px rgba(26, 18, 9, 0.5);
-}
-
 .star {
    font-size: 0.9em;
+   color: var(--c-accent);
 }
 
 /* "bot": una riga sua sotto i numeri, così non copre mai nome e punti */
@@ -799,8 +772,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    text-transform: uppercase;
 }
 
-/* la fiche del dealer: bianca con il bordo tratteggiato rosso, sull'angolo in alto a destra del riquadro
-   (fuori dal riquadro, così non copre mai il nome) */
+/* il dischetto del dealer: avorio, sull'angolo in alto a destra del riquadro (fuori, così non copre il nome) */
 .dealer {
    position: absolute;
    top: -9px;
@@ -808,9 +780,9 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    width: 22px;
    height: 22px;
    border-radius: 50%;
-   background: #f7f5ef;
-   color: #121316;
-   border: 2.5px dashed #c8102e;
+   background: var(--card-face);
+   color: #14110d;
+   border: 2px solid var(--c-panel);
    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
    font-size: 0.66rem;
    font-weight: 800;

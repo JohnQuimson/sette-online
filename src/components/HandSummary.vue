@@ -210,7 +210,7 @@ thead th {
    height: 24px;
    margin-right: 8px;
    border-radius: 50%;
-   color: #121316;
+   color: #14110d;
    font-size: 0.75rem;
    font-weight: 800;
    vertical-align: middle;

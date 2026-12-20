@@ -4,11 +4,13 @@ import Home from './views/Home.vue';
 import Room from './views/Room.vue';
 import Tutorial from './views/Tutorial.vue';
 import History from './views/History.vue';
+import Admin from './views/Admin.vue';
 
 const routes = [
    { path: '/', component: Home },
    { path: '/tutorial', component: Tutorial },
    { path: '/storico', component: History },
+   { path: '/admin', component: Admin },
    {
       // Link da condividere: /r/K7XQ
       path: '/r/:code',

@@ -6,6 +6,7 @@ import { drawSteps } from '@shared/game.js';
 import { sound } from '@/lib/sound.js';
 import PokerTable from './PokerTable.vue';
 import Hand from './Hand.vue';
+import { cardSize, actionsSide } from '@/lib/prefs.js';
 import TimerSelect from './TimerSelect.vue';
 import HandSummary from './HandSummary.vue';
 import FinalResults from './FinalResults.vue';
@@ -479,6 +480,11 @@ const roomyMedia = window.matchMedia(ROOMY_QUERY);
 const roomy = ref(roomyMedia.matches);
 const onRoomy = (e) => (roomy.value = e.matches);
 roomyMedia.addEventListener('change', onRoomy);
+// Molto largo (PC): la classifica diventa una colonna a sé, a sinistra del tavolo
+const wideMedia = window.matchMedia('(orientation: landscape) and (min-width: 1200px) and (min-height: 600px)');
+const wide = ref(wideMedia.matches);
+const onWide = (e) => (wide.value = e.matches);
+wideMedia.addEventListener('change', onWide);
 
 function readFlag(key, fallback) {
    try {
@@ -525,6 +531,38 @@ function toggleRank(open = !rankOpen.value) {
 const closeRank = () => toggleRank(false);
 
 // [{ seat, points, place, gap }] dal primo; gap = punti di distanza dal primo
+// Classifica viva (colonna a sinistra su PC): posto, punti, prese su dichiarate a pallini, punti dell'ultimo turno
+const railRows = computed(() =>
+   rankRows.value.map((r) => {
+      const last = props.view.history[props.view.history.length - 1];
+      const bid = props.view.bids?.[r.seat] ?? null;
+      return {
+         ...r,
+         bid,
+         taken: props.view.taken?.[r.seat] ?? 0,
+         delta: last ? (last.points?.[r.seat] ?? null) : null,
+         pips:
+            bid === null
+               ? []
+               : Array.from({ length: Math.max(bid, 1) }, (_, k) => k < (props.view.taken?.[r.seat] ?? 0)),
+      };
+   }),
+);
+const afterText = computed(() =>
+   props.view.history.length
+      ? `dopo ${props.view.history.length} ${props.view.history.length === 1 ? 'turno' : 'turni'}`
+      : 'nessun turno giocato',
+);
+
+// Quando tocca a te giocare: cosa puoi fare, in poche parole
+const SUIT_WORD = { H: 'cuori', D: 'quadri', S: 'picche', C: 'fiori' };
+const playHint = computed(() => {
+   const lead = props.view.trick?.[0]?.card?.suit;
+   if (!lead) return 'Apri tu la presa.';
+   const has = (props.view.hand ?? []).some((c) => c.suit === lead);
+   return has ? `Rispondi a ${SUIT_WORD[lead]}.` : `Non hai ${SUIT_WORD[lead]}: gioca quello che vuoi.`;
+});
+
 const rankRows = computed(() => {
    const rows = ranking(props.view.totals);
    const first = rows[0]?.points ?? 0;
@@ -580,12 +618,21 @@ onBeforeUnmount(() => {
    clearTimeout(drawTimer);
    window.removeEventListener('keydown', onKey);
    roomyMedia.removeEventListener('change', onRoomy);
+   wideMedia.removeEventListener('change', onWide);
    document.removeEventListener('fullscreenchange', onFullscreenChange);
 });
 </script>
 
 <template>
-   <div class="game" :class="{ roomy }">
+   <div
+      class="game"
+      :class="{
+         roomy,
+         wide: roomy && wide,
+         'big-cards': cardSize === 'large',
+         'left-side': roomy && actionsSide === 'left',
+      }"
+   >
       <!-- Sempre visibile: stanza, mano, di chi è il turno, tempo -->
       <header class="bar">
          <div class="info">
@@ -781,6 +828,29 @@ onBeforeUnmount(() => {
                         </svg>
                         <span>Storico partite</span>
                      </button>
+                     <!-- Admin (solo il creatore): in un'altra scheda, così la partita resta aperta -->
+                     <a
+                        v-if="canEditWords"
+                        href="/admin"
+                        target="_blank"
+                        rel="noopener"
+                        role="menuitem"
+                        class="menu-item"
+                        @click="menuOpen = false"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <path
+                              d="M4 7h10M18 7h2M4 17h4M12 17h8"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                           />
+                           <circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2" />
+                           <circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2" />
+                        </svg>
+                        <span>Admin</span>
+                     </a>
                      <button
                         v-if="canEditWords"
                         type="button"
@@ -927,6 +997,10 @@ onBeforeUnmount(() => {
                </template>
             </div>
 
+            <!--
+               PAUSA DISATTIVATA (20/12, John non la usa). Per rimetterla: togliere questo commento e la riga
+               "PAUSA DISATTIVATA" in setPause (server/room.js). Il resto (riquadro "Partita in pausa", Riprendi,
+               timer fermo) è rimasto tutto al suo posto.
             <button
                v-if="isHost && !finished && !paused && !setupPhase"
                type="button"
@@ -939,6 +1013,7 @@ onBeforeUnmount(() => {
                   <path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" />
                </svg>
             </button>
+            -->
          </div>
       </header>
 
@@ -988,7 +1063,7 @@ onBeforeUnmount(() => {
          </PokerTable>
 
          <!-- Nuvolette: solo chi gioca (chi guarda le legge e basta) -->
-         <SayBox v-if="!view.spectator && !roomy" @say="emit('say', $event)" @edit="emit('words')" />
+         <SayBox v-if="!view.spectator" @say="emit('say', $event)" @edit="emit('words')" />
 
          <!-- Riepilogo di fine mano, classifica finale, espulsioni -->
          <HandSummary
@@ -1061,10 +1136,47 @@ onBeforeUnmount(() => {
          </p>
       </div>
 
+      <!-- PC: classifica viva a sinistra del tavolo -->
+      <aside v-if="roomy && wide" class="rank-rail" aria-labelledby="rail-title">
+         <header class="rail-head">
+            <h2 id="rail-title">Classifica</h2>
+            <span class="muted">{{ afterText }}</span>
+         </header>
+         <ol class="rail-list">
+            <li v-for="r in railRows" :key="r.seat" :class="{ me: r.seat === view.seat }">
+               <span class="rl-place" :class="{ first: r.place === 1 }">{{ r.place }}</span>
+               <span class="rl-ava" :style="{ background: seatColor(r.seat) }" aria-hidden="true">{{
+                  initialOf(nameOf(r.seat))
+               }}</span>
+               <span class="rl-who">
+                  <span class="rl-name">{{ nameOf(r.seat) }}</span>
+                  <span v-if="r.bid !== null" class="rl-pips" :aria-label="`Prese ${r.taken} su ${r.bid}`">
+                     <i v-for="(full, k) in r.pips" :key="k" :class="{ full, zero: r.bid === 0 }"></i>
+                     <span>{{ r.bid ? `${r.taken} su ${r.bid}` : r.taken ? `${r.taken} su 0` : 'dice 0' }}</span>
+                  </span>
+               </span>
+               <span class="rl-pts"
+                  ><b>{{ r.points }}</b
+                  ><small v-if="r.delta !== null" :class="{ up: r.delta > 0, down: r.delta < 0 }"
+                     >{{ r.delta > 0 ? '+' : r.delta < 0 ? '−' : '' }}{{ Math.abs(r.delta) }}</small
+                  ></span
+               >
+            </li>
+         </ol>
+         <div class="rail-foot">
+            <div v-if="stake" class="rail-pot">
+               <span>In palio</span><b>{{ formatMoney(stake * view.playerCount) }}</b>
+            </div>
+            <button type="button" class="link" aria-haspopup="dialog" @click="openBoard">
+               Apri il tabellone completo
+            </button>
+         </div>
+      </aside>
+
       <!-- Colonna laterale: tabellone e la tua azione -->
       <aside class="dock" aria-label="Azioni">
          <!-- Tabellone (a tutto schermo) e classifica (pannello a destra), affiancati -->
-         <div class="dock-tabs" :class="{ three: roomy && !spectating }">
+         <div class="dock-tabs">
             <button type="button" class="board-btn" aria-haspopup="dialog" @click="openBoard">
                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                   <!-- il foglio dei punti: riquadro con la riga dei nomi e la colonna dei turni -->
@@ -1093,31 +1205,12 @@ onBeforeUnmount(() => {
                </svg>
                <span>Classifica</span>
             </button>
-            <button
-               v-if="roomy && !spectating"
-               type="button"
-               class="board-btn"
-               :class="{ on: chatOpen }"
-               :aria-pressed="chatOpen"
-               @click="toggleChat"
-            >
-               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                  <path
-                     d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"
-                     fill="none"
-                     stroke="currentColor"
-                     stroke-width="2"
-                     stroke-linejoin="round"
-                  />
-               </svg>
-               <span>Chat</span>
-            </button>
          </div>
 
          <!-- Le interazioni principali, in un riquadro a sé (su schermo largo sta in cima, staccato da classifica e chat) -->
          <div class="dock-main" :class="{ now: myTurn && !paused && !finished && !dealing }">
             <!-- Per tutta la partita: quante prese sono state dichiarate in questa mano; a chi chiude il giro, cosa non può dire -->
-            <p v-if="!setupPhase && !finished" class="bid-total" aria-live="polite">
+            <p v-if="!setupPhase && !finished && !(roomy && !bidding)" class="bid-total" aria-live="polite">
                <span
                   >Dichiarate <b>{{ declaredTotal }}</b> su {{ view.cards }}</span
                >
@@ -1244,6 +1337,18 @@ onBeforeUnmount(() => {
                   Dichiara {{ nameOf(view.turn) }}, poi tocca agli altri.
                </p>
 
+               <!-- Tocca a te giocare: cosa puoi fare -->
+               <div v-else-if="playingPhase && canAct" class="do-box play-box">
+                  <p class="step-label">Tocca a te</p>
+                  <p class="do-title">Gioca una carta</p>
+                  <p class="do-text">{{ playHint }}</p>
+               </div>
+
+               <!-- PC: quando non tocca a te, chi si aspetta (le tue prese stanno nel riquadro sotto) -->
+               <p v-else-if="roomy && (playingPhase || collectingPhase || bidding) && !finished" class="wait-text">
+                  {{ took ? `${took.name} ha preso` : turnText }}
+               </p>
+
                <!-- Altrimenti: come stai andando in questa mano -->
                <div v-else-if="!finished && myBid !== null && myBid !== undefined" class="mine-box">
                   <span class="mine-label">Le tue prese</span>
@@ -1255,7 +1360,7 @@ onBeforeUnmount(() => {
          </div>
 
          <!-- Schermo largo: la classifica sta qui, sempre in vista (si chiude con "Classifica" in alto) -->
-         <section v-if="roomy && rankOpen" class="dock-card dock-rank" aria-labelledby="dock-rank-title">
+         <section v-if="roomy && !wide && rankOpen" class="dock-card dock-rank" aria-labelledby="dock-rank-title">
             <header class="card-head">
                <h2 id="dock-rank-title">Classifica</h2>
                <span class="muted card-sub">{{
@@ -1283,12 +1388,27 @@ onBeforeUnmount(() => {
             </p>
          </section>
 
-         <!-- Schermo largo: la chat sempre aperta, con le tue parole pronte -->
-         <section v-if="roomy && chatOpen && !spectating" class="dock-card dock-chat" aria-labelledby="dock-chat-title">
-            <header class="card-head">
-               <h2 id="dock-chat-title">Chat</h2>
-            </header>
-            <SayBox inline @say="emit('say', $event)" @edit="emit('words')" />
+         <!-- Schermo largo: le tue prese, sempre in vista -->
+         <section
+            v-if="roomy && !spectating && !finished && !setupPhase && myBid !== null && myBid !== undefined"
+            class="mine-card"
+            aria-label="Le tue prese"
+         >
+            <div class="mc-top">
+               <span>Le tue prese</span>
+               <span class="mc-pips" aria-hidden="true"
+                  ><i v-for="k in Math.max(myBid, 1)" :key="k" :class="{ full: k <= myTaken, zero: myBid === 0 }"></i
+               ></span>
+            </div>
+            <div class="mc-val" :class="{ exact: myTaken === myBid, over: myTaken > myBid }">
+               <b>{{ myTaken }}</b><span>su {{ myBid }} {{ myBid === 1 ? 'dichiarata' : 'dichiarate' }}</span>
+            </div>
+            <div class="mc-line">
+               <span>Dichiarate al tavolo</span
+               ><span
+                  ><b>{{ declaredTotal }}</b> su {{ view.cards }}</span
+               >
+            </div>
          </section>
       </aside>
 
@@ -1533,8 +1653,8 @@ onBeforeUnmount(() => {
 
 /* quando tocca a te la riga diventa una capsula arancione */
 .turn-line.mine {
-   color: #ffd2b0;
-   background: #1d1510;
+   color: var(--c-accent);
+   background: var(--c-accent-bg);
    border-color: var(--c-accent);
 }
 
@@ -1564,12 +1684,12 @@ onBeforeUnmount(() => {
 .tcard {
    padding: 0 6px;
    border-radius: 6px;
-   background: #fff;
-   color: #111214;
+   background: var(--card-face);
+   color: var(--card-black);
 }
 
 .tcard.red {
-   color: #c8102e;
+   color: var(--card-red);
 }
 
 .tools {
@@ -1646,6 +1766,7 @@ onBeforeUnmount(() => {
    font-size: 1rem;
    text-align: left;
    cursor: pointer;
+   text-decoration: none;
 }
 
 .menu-item svg {
@@ -1744,7 +1865,7 @@ onBeforeUnmount(() => {
    padding: 0 3px;
    border-radius: 4px;
    background: #fff;
-   color: #111214;
+   color: var(--card-black);
    font-weight: 800;
    font-size: 0.9rem;
    letter-spacing: -0.04em;
@@ -2669,7 +2790,7 @@ onBeforeUnmount(() => {
    width: 26px;
    height: 26px;
    border-radius: 50%;
-   color: #121316;
+   color: #14110d;
    font-size: 0.78rem;
    font-weight: 800;
 }
@@ -3277,5 +3398,377 @@ onBeforeUnmount(() => {
    .confirm-backdrop {
       animation: none;
    }
+}
+
+/* ===================== Restyling "Notte" (20/12, dal canvas) ===================== */
+
+/* PC: classifica viva a sinistra, tavolo e mano al centro, l'azione del momento a destra */
+.game.roomy.wide {
+   grid-template-columns: clamp(250px, 19vw, 300px) minmax(0, 1fr) clamp(280px, 23vw, 340px);
+   grid-template-areas:
+      'bar bar bar'
+      'rank table dock'
+      'rank hand dock';
+   gap: 0 24px;
+}
+
+.rank-rail {
+   grid-area: rank;
+   display: flex;
+   flex-direction: column;
+   gap: 14px;
+   min-height: 0;
+   padding: 18px 18px 16px 2px;
+   border-right: 1px solid var(--c-line);
+   overflow-y: auto;
+   scrollbar-width: thin;
+}
+
+.rail-head {
+   display: flex;
+   align-items: baseline;
+   justify-content: space-between;
+   gap: 8px;
+}
+
+.rail-head h2 {
+   font-size: 1.4rem;
+}
+
+.rail-head .muted {
+   font-size: 0.78rem;
+}
+
+.rail-list {
+   list-style: none;
+   margin: 0;
+   padding: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 6px;
+}
+
+.rail-list li {
+   display: grid;
+   grid-template-columns: 18px 34px minmax(0, 1fr) auto;
+   align-items: center;
+   gap: 10px;
+   padding: 10px;
+   border-radius: 12px;
+   border: 1px solid transparent;
+}
+
+.rail-list li.me {
+   background: var(--c-surface);
+   border-color: var(--c-line-strong);
+}
+
+.rl-place {
+   font-family: var(--font-display);
+   font-weight: 700;
+   color: var(--c-faint);
+}
+
+.rl-place.first {
+   color: var(--c-accent);
+}
+
+.rl-ava {
+   width: 34px;
+   height: 34px;
+   border-radius: 10px;
+   display: grid;
+   place-items: center;
+   color: #14110d;
+   font-family: var(--font-display);
+   font-weight: 800;
+   font-size: 1rem;
+}
+
+.rl-who {
+   min-width: 0;
+   display: flex;
+   flex-direction: column;
+   gap: 5px;
+}
+
+.rl-name {
+   font-weight: 600;
+   font-size: 0.9rem;
+   white-space: nowrap;
+   overflow: hidden;
+   text-overflow: ellipsis;
+}
+
+.rl-pips {
+   display: flex;
+   align-items: center;
+   gap: 4px;
+   font-size: 0.72rem;
+   color: var(--c-muted);
+}
+
+.rl-pips i,
+.mc-pips i {
+   display: block;
+   width: 9px;
+   height: 9px;
+   border-radius: 50%;
+   border: 2px solid var(--c-muted);
+}
+
+.rl-pips i.full {
+   background: var(--c-muted);
+}
+
+.rl-pips i.zero {
+   border-color: var(--c-faint);
+}
+
+.rl-pips span {
+   margin-left: 3px;
+}
+
+.rl-pts {
+   display: flex;
+   flex-direction: column;
+   align-items: flex-end;
+   gap: 2px;
+}
+
+.rl-pts b {
+   font-family: var(--font-display);
+   font-size: 1.4rem;
+   font-weight: 700;
+   line-height: 1;
+}
+
+.rl-pts small {
+   font-size: 0.72rem;
+   font-weight: 700;
+   color: var(--c-faint);
+}
+
+.rl-pts small.up {
+   color: var(--c-success);
+}
+
+.rl-pts small.down {
+   color: var(--c-danger);
+}
+
+.rail-foot {
+   margin-top: auto;
+   display: flex;
+   flex-direction: column;
+   align-items: flex-start;
+   gap: 8px;
+}
+
+.rail-pot {
+   align-self: stretch;
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
+   padding: 12px 14px;
+   border-radius: 12px;
+   border: 1px dashed var(--c-line-strong);
+   font-size: 0.85rem;
+   color: var(--c-muted);
+}
+
+.rail-pot b {
+   font-family: var(--font-display);
+   font-size: 1.25rem;
+   color: var(--c-accent);
+}
+
+.wide .dock {
+   padding: 18px 0 16px;
+}
+
+.wide .dock-tabs {
+   display: none;
+}
+
+/* il riquadro dell'azione: grande, con il bordo d'accento quando tocca a te */
+.roomy .dock-main {
+   gap: 12px;
+   padding: 18px;
+   border-radius: 18px;
+   border: 2px solid var(--c-line);
+   background: var(--c-surface);
+}
+
+.roomy .dock-main.now {
+   border-color: var(--c-accent);
+}
+
+.roomy .step-label {
+   margin: 0 0 8px;
+   text-align: left;
+   font-size: 0.75rem;
+   font-weight: 800;
+   letter-spacing: 0.12em;
+   color: var(--c-accent);
+}
+
+.do-title {
+   margin: 0;
+   font-family: var(--font-display);
+   font-size: clamp(1.6rem, 2.2vw, 2.1rem);
+   font-weight: 800;
+   letter-spacing: -0.03em;
+   line-height: 1.05;
+}
+
+.do-text {
+   margin: 10px 0 0;
+   font-size: 0.95rem;
+   color: var(--c-muted);
+}
+
+.roomy .bid-title {
+   text-align: left;
+   font-family: var(--font-display);
+   font-size: 1.5rem;
+   font-weight: 800;
+   letter-spacing: -0.02em;
+}
+
+.roomy .wait-text {
+   padding: 4px 0;
+   border: 0;
+   background: transparent;
+   text-align: left;
+   font-family: var(--font-display);
+   font-size: 1.3rem;
+   font-weight: 700;
+   color: var(--c-text);
+}
+
+/* le tue prese, sempre in vista sotto l'azione */
+.mine-card {
+   display: flex;
+   flex-direction: column;
+   gap: 12px;
+   padding: 16px;
+   border-radius: 16px;
+   border: 1px solid var(--c-line);
+   flex-shrink: 0;
+}
+
+.mc-top {
+   display: flex;
+   justify-content: space-between;
+   align-items: center;
+   font-size: 0.85rem;
+   color: var(--c-muted);
+}
+
+.mc-pips {
+   display: flex;
+   gap: 5px;
+}
+
+.mc-pips i {
+   width: 14px;
+   height: 14px;
+   border-color: var(--c-accent);
+}
+
+.mc-pips i.full {
+   background: var(--c-accent);
+}
+
+.mc-pips i.zero {
+   border-color: var(--c-faint);
+}
+
+.mc-val {
+   display: flex;
+   align-items: baseline;
+   gap: 8px;
+}
+
+.mc-val b {
+   font-family: var(--font-display);
+   font-size: 2.8rem;
+   line-height: 1;
+}
+
+.mc-val span {
+   font-size: 1.05rem;
+   color: var(--c-muted);
+}
+
+.mc-val.exact b {
+   color: var(--c-success);
+}
+
+.mc-val.over b {
+   color: var(--c-danger);
+}
+
+.mc-line {
+   display: flex;
+   justify-content: space-between;
+   padding-top: 12px;
+   border-top: 1px solid var(--c-line);
+   font-size: 0.85rem;
+   color: var(--c-muted);
+}
+
+.mc-line b {
+   color: var(--c-text);
+}
+
+/* barra in alto: dati a capsule */
+.room-code {
+   border: 1px solid var(--c-line-strong);
+   background: transparent;
+   color: var(--c-muted);
+}
+
+.hand-no {
+   font-family: var(--font-display);
+}
+
+/* "Il mio tavolo": carte grandi nella mano (sugli schermi bassi non c'è posto: restano come sono) */
+@media (min-height: 541px) {
+   .game.big-cards :deep(.hand) {
+      --cw: min(136px, 20dvh, calc((100cqw - 28px - var(--gap) * (var(--n) - 1)) / var(--n)));
+   }
+}
+
+/* "Il mio tavolo": azioni sul lato sinistro (per i mancini) */
+.game.roomy.left-side {
+   grid-template-columns: clamp(240px, 22vw, 330px) minmax(0, 1fr);
+   grid-template-areas:
+      'bar bar'
+      'dock table'
+      'dock hand';
+}
+
+.game.roomy.wide.left-side {
+   grid-template-columns: clamp(280px, 23vw, 340px) minmax(0, 1fr) clamp(250px, 19vw, 300px);
+   grid-template-areas:
+      'bar bar bar'
+      'dock table rank'
+      'dock hand rank';
+}
+
+/* fuori dallo schermo largo il "Tocca a te" sta già in alto: qui basta cosa fare, più piccolo */
+.game:not(.roomy) .play-box .step-label {
+   display: none;
+}
+
+.game:not(.roomy) .do-title {
+   font-size: 1.3rem;
+}
+
+.game:not(.roomy) .do-text {
+   margin-top: 4px;
+   font-size: 0.88rem;
 }
 </style>

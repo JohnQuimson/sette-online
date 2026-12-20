@@ -5,9 +5,8 @@ import { SUIT_PATHS } from '@/lib/suits.js';
 
 // Solo aspetto: tocchi e trascinamenti li gestisce chi la usa. La larghezza arriva dalla variabile CSS --cw
 // (così lo stesso componente va bene nella mano, sul tavolo e per la briscola).
-// Carta minimale (proposta A del mockup): bianca, valore e seme piccolo nell'angolo in alto a sinistra, un solo seme
-// grande in basso a destra. Niente semi disposti né segni sulle figure. Quando è piccola (sul tavolo del telefono)
-// mostra solo valore e seme in grande al centro.
+// Carta minimale: fronte avorio, valore e seme piccolo nell'angolo in alto a sinistra, un solo seme grande in basso
+// a destra. Quando è piccola (sul tavolo del telefono) mostra solo valore e seme in grande al centro.
 const props = defineProps({
    card: { type: Object, default: null }, // { suit, value }; senza carta si vede il dorso (il mazzo)
    glow: { type: Boolean, default: false }, // la carta che sta vincendo la presa
@@ -44,7 +43,8 @@ const suit = computed(() => (props.card ? SUIT_PATHS[props.card.suit] : ''));
 </template>
 
 <style scoped>
-/* Le misure interne sono in cqw: 1cqw = 1% della larghezza della carta */
+/* Le misure interne sono in cqw: 1cqw = 1% della larghezza della carta.
+   Colori e carattere vengono dal tema (--card-face, --card-back, --card-font…), che l'admin può cambiare. */
 .card {
    --w: var(--cw, 64px);
    container-type: inline-size;
@@ -52,12 +52,10 @@ const suit = computed(() => (props.card ? SUIT_PATHS[props.card.suit] : ''));
    display: inline-block;
    width: var(--w);
    height: calc(var(--w) * 1.42);
-   border-radius: calc(var(--w) * 0.075);
-   background: #fff;
-   color: #111214;
-   box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.14),
-      0 3px 10px rgba(0, 0, 0, 0.38);
+   border-radius: calc(var(--w) * 0.11);
+   background: var(--card-face);
+   color: var(--card-black);
+   box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
    flex-shrink: 0;
    overflow: hidden;
    user-select: none;
@@ -65,11 +63,12 @@ const suit = computed(() => (props.card ? SUIT_PATHS[props.card.suit] : ''));
    transition:
       box-shadow 0.2s ease,
       transform 0.2s ease,
-      opacity 0.2s ease;
+      opacity 0.2s ease,
+      filter 0.2s ease;
 }
 
 .card.red {
-   color: #c8102e;
+   color: var(--card-red);
 }
 
 svg {
@@ -77,44 +76,44 @@ svg {
    fill: currentColor;
 }
 
-/* ---------- indice in alto a sinistra e seme grande in basso a destra ---------- */
+/* ---------- valore e seme in alto a sinistra, seme grande in basso a destra ---------- */
 
 .idx {
    position: absolute;
-   left: 9cqw;
-   top: 8cqw;
+   left: 10cqw;
+   top: 9cqw;
    display: flex;
    flex-direction: column;
-   align-items: center;
-   gap: 4cqw;
+   align-items: flex-start;
+   gap: 3cqw;
    line-height: 1;
 }
 
 .v {
-   font-family: 'Manrope', system-ui, sans-serif;
-   font-weight: 800;
-   font-size: 30cqw;
-   letter-spacing: -0.04em;
+   font-family: var(--font-card);
+   font-weight: 700;
+   font-size: 31cqw;
+   letter-spacing: -0.03em;
 }
 
 .idx svg {
-   width: 20cqw;
-   height: 20cqw;
+   width: 18cqw;
+   height: 18cqw;
 }
 
 .big {
    position: absolute;
    right: 10cqw;
-   bottom: 10cqw;
-   width: 46cqw;
-   height: 46cqw;
+   bottom: 9cqw;
+   width: 44cqw;
+   height: 44cqw;
 }
 
 .mini {
    display: none;
 }
 
-/* Carta piccola: i semi sarebbero puntini, quindi valore e seme in grande al centro */
+/* Carta piccola: valore e seme in grande al centro */
 @container (max-width: 54px) {
    .idx,
    .big {
@@ -143,58 +142,37 @@ svg {
 
 /* ---------- stati ---------- */
 
+/* non giocabile: più spenta e senza colore */
 .card.dim {
-   opacity: 0.45;
-   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.2);
+   opacity: 0.5;
+   filter: saturate(0.2);
+   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
 }
 
-/* La carta che sta vincendo: un bordo arancione netto, niente alone */
+/* La carta che sta vincendo: un bordo netto del colore d'accento, staccato dalla carta */
 .card.glow {
-   box-shadow:
-      0 0 0 3px var(--c-accent),
-      0 8px 18px rgba(0, 0, 0, 0.45);
-   transform: scale(1.08);
+   outline: 3px solid var(--c-accent);
+   outline-offset: 2px;
+   overflow: visible;
 }
 
-/* ---------- dorso: bordo bianco, campo rosso a rombi, rombo centrale a raggi ---------- */
+/* ---------- dorso: bordo del colore del fronte, campo a righe del colore scelto ---------- */
 
 .card.back {
-   padding: calc(var(--w) * 0.06);
+   border: calc(var(--w) * 0.05) solid var(--card-face);
 }
 
 .field {
-   position: relative;
-   display: grid;
-   place-items: center;
+   display: block;
    width: 100%;
    height: 100%;
-   border-radius: 2cqw;
-   overflow: hidden;
-   background:
-      repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.3) 0 0.8px, transparent 0.8px 4px),
-      repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.3) 0 0.8px, transparent 0.8px 4px),
-      radial-gradient(ellipse at 50% 50%, #c81f38, #a8132a);
-}
-
-.field::before {
-   content: '';
-   position: absolute;
-   inset: 6%;
-   border: 1px solid rgba(255, 255, 255, 0.8);
-   box-shadow:
-      inset 0 0 0 2px #a8132a,
-      inset 0 0 0 3px rgba(255, 255, 255, 0.45);
+   border-radius: calc(var(--w) * 0.06);
+   background-color: var(--card-back);
+   background-image: var(--card-back-pattern);
 }
 
 .medal {
-   width: 40cqw;
-   height: 40cqw;
-   rotate: 45deg;
-   background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, 0.75) 0 3deg, #a8132a 3deg 10deg);
-   border: 1.5px solid #fff;
-   box-shadow:
-      0 0 0 3px #a8132a,
-      0 0 0 4px rgba(255, 255, 255, 0.8);
+   display: none;
 }
 
 .count {
@@ -205,8 +183,9 @@ svg {
    min-width: 1.8em;
    padding: 0.1em 0.45em;
    border-radius: 999px;
-   background: rgba(11, 12, 15, 0.88);
+   background: rgba(15, 14, 13, 0.9);
    color: #fff;
+   font-family: var(--font-display);
    font-weight: 700;
    font-size: max(11px, 24cqw);
    line-height: 1.3;

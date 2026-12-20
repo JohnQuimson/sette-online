@@ -4,7 +4,8 @@
 //
 // Il PIN è corto: la vera difesa è il blocco dopo troppi errori (stesse regole dei profili).
 //
-// Qui stanno anche le parole della chat rapida, uguali per tutti: le legge chiunque, le cambia solo chi ha il PIN.
+// Qui stanno anche le parole della chat rapida, la rubrica degli amici e l'aspetto del sito (colori di tavolo e carte):
+// li legge chiunque, li cambia solo chi ha il PIN.
 import { DurableObject } from 'cloudflare:workers';
 import { MAX_FAILS, lockSeconds } from '../shared/profile.js';
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH } from '../shared/protocol.js';
@@ -86,6 +87,36 @@ export class Gate extends DurableObject {
          g.words = words;
          await this.ctx.storage.put(KEY, g);
          return { ok: true, words };
+      });
+   }
+
+   /** Rubrica degli amici e aspetto del sito (null se il creatore non li ha mai salvati). */
+   async getSite() {
+      const g = await this.load();
+      return { words: g.words ?? null, roster: g.roster ?? null, look: g.look ?? null };
+   }
+
+   /** Il creatore salva la rubrica (`key` = 'roster') o l'aspetto (`key` = 'look'); `value` è già pulito. */
+   async setSite(pin, expected, key, value) {
+      if (key !== 'roster' && key !== 'look') return { error: 'bad_request' };
+      return this.ctx.blockConcurrencyWhile(async () => {
+         const g = await this.load();
+         const denied = await this.checkPin(g, pin, expected);
+         if (denied) return denied;
+         g[key] = value;
+         await this.ctx.storage.put(KEY, g);
+         return { ok: true, [key]: value };
+      });
+   }
+
+   /** Solo il controllo del PIN (per entrare nella pagina /admin), con lo stesso blocco dopo troppi errori. */
+   async checkOnly(pin, expected) {
+      return this.ctx.blockConcurrencyWhile(async () => {
+         const g = await this.load();
+         const denied = await this.checkPin(g, pin, expected);
+         if (denied) return denied;
+         await this.ctx.storage.put(KEY, g);
+         return { ok: true };
       });
    }
 

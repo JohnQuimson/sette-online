@@ -1,50 +1,49 @@
 /*
- * Tema "Sera", solo scuro: sala da gioco di sera (panno verde, legno, carte da poker classiche).
- * Interfaccia in Manrope, scritta "Sette" in Playfair Display, indici delle carte in Roboto Serif stretto.
+ * Tema "Notte" (restyling 20/12, dal canvas "Sette — nuova interfaccia"): solo scuro, nero caldo, panno bordeaux,
+ * un solo accento giallo gesso. Numeri e titoli in Bricolage Grotesque, testi in Inter.
+ * Panno, bordo, dorso e fronte delle carte, accento e numeri delle carte si cambiano dall'admin (src/lib/look.js):
+ * qui ci sono i valori di base.
  */
 
-/* Indici delle carte: solo i caratteri latini del Roboto Serif variabile (largo da 50% a 150%) */
-@font-face {
-   font-family: 'Card Index';
-   font-style: normal;
-   font-display: swap;
-   font-weight: 100 900;
-   font-stretch: 50% 150%;
-   src: url('../node_modules/@fontsource-variable/roboto-serif/files/roboto-serif-latin-wdth-normal.woff2')
-      format('woff2-variations');
-}
-
 :root {
-   --c-bg: #0b0c0f;
-   --c-surface: #16181e;
-   --c-inset: #0f1014; /* riquadri dentro un pannello */
-   --c-surface-2: #1c1f26;
-   --c-panel: #121418;
-   --c-line: #23262e;
-   --c-line-strong: #2f333d;
-   --c-hover: #262a33;
-   --c-text: #eef0f4;
-   --c-muted: #a5abb8;
-   --c-faint: #6b7180;
+   --c-bg: #0f0e0d;
+   --c-surface: #1a1816;
+   --c-inset: #131110; /* riquadri dentro un pannello */
+   --c-surface-2: #23201d;
+   --c-panel: #171513;
+   --c-line: #2a2622;
+   --c-line-strong: #34302b;
+   --c-hover: #2a2622;
+   --c-text: #f4efe6;
+   --c-muted: #a39b8f;
+   --c-faint: #7d766c;
    --c-strong-hover: #ffffff;
-   --c-accent: #ff8a3d;
-   --c-accent-hover: #ff9d5c;
-   --c-accent-soft: #ffad75;
-   --c-accent-ink: #1a1209;
-   --c-accent-bg: #2a1e15;
-   --c-accent-line: #5a3a22;
-   --c-danger: #ff7b7b;
+   --c-accent: #f5c451;
+   /* tutto il resto dell'accento discende da --c-accent, così l'admin cambia un colore solo */
+   --c-accent-hover: color-mix(in srgb, var(--c-accent) 82%, #ffffff);
+   --c-accent-soft: color-mix(in srgb, var(--c-accent) 70%, #ffffff);
+   --c-accent-ink: #1a1405;
+   --c-accent-bg: color-mix(in srgb, var(--c-accent) 12%, #0f0e0d);
+   --c-accent-line: color-mix(in srgb, var(--c-accent) 40%, #0f0e0d);
+   --c-danger: #f28b82;
    --c-danger-line: #5c2a2a;
    --c-danger-bg-soft: #2a1717;
-   --c-success: #4fd18b;
-   --c-success-bg: #13261b;
-   --c-success-line: #1f4a30;
-   --c-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-   /* il tavolo */
-   --felt: radial-gradient(ellipse at 50% 42%, #2a7d57 0%, #1b5e40 50%, #0f3a28 100%);
-   --wood: linear-gradient(160deg, #6b4428 0%, #3d2414 45%, #2a180c 100%);
-   --font-display: 'Playfair Display', Georgia, serif;
-   --c-focus: rgba(255, 138, 61, 0.35);
+   --c-success: #8dd3a7;
+   --c-success-bg: #13241a;
+   --c-success-line: #2e5a3e;
+   --c-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+   /* il tavolo e le carte */
+   --felt: #5e1b26;
+   --rail: #1e1512;
+   --wood: var(--rail);
+   --card-face: #fbf7ef;
+   --card-back: #b8323c;
+   --card-back-pattern: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 7px);
+   --card-red: #c62f3a;
+   --card-black: #1c1b1a;
+   --font-display: 'Bricolage Grotesque Variable', 'Inter', system-ui, sans-serif;
+   --font-card: var(--font-display);
+   --c-focus: color-mix(in srgb, var(--c-accent) 38%, transparent);
    color-scheme: dark;
 }
 
@@ -63,7 +62,7 @@ body {
 body {
    background: var(--c-bg);
    color: var(--c-text);
-   font-family: 'Manrope', system-ui, sans-serif;
+   font-family: 'Inter', system-ui, sans-serif;
    line-height: 1.4;
    -webkit-font-smoothing: antialiased;
 }
@@ -71,8 +70,9 @@ body {
 h1,
 h2,
 h3 {
+   font-family: var(--font-display);
    font-weight: 700;
-   letter-spacing: -0.01em;
+   letter-spacing: -0.02em;
    margin: 0;
 }
 
@@ -89,7 +89,7 @@ h3 {
    gap: 8px;
    min-height: 48px;
    padding: 0 20px;
-   border-radius: 14px;
+   border-radius: 12px;
    border: 1px solid var(--c-line-strong);
    background: var(--c-surface);
    color: var(--c-text);
@@ -122,7 +122,7 @@ h3 {
    background: var(--c-accent);
    border-color: var(--c-accent);
    color: var(--c-accent-ink);
-   font-weight: 700;
+   font-weight: 800;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -132,7 +132,10 @@ h3 {
 
 .btn-lg {
    min-height: 60px;
-   font-size: 1.15rem;
+   font-family: var(--font-display);
+   font-size: 1.25rem;
+   font-weight: 800;
+   letter-spacing: -0.01em;
    border-radius: 16px;
 }
 
@@ -207,16 +210,17 @@ h3 {
 .panel {
    background: var(--c-panel);
    border: 1px solid var(--c-line);
-   border-radius: 28px;
+   border-radius: 20px;
    padding: 24px;
 }
 
-/* La scritta "Sette" */
+/* La scritta "sette" */
 .wordmark {
    font-family: var(--font-display);
    font-weight: 800;
    color: var(--c-accent);
-   letter-spacing: 0.01em;
+   letter-spacing: -0.04em;
+   text-transform: lowercase;
 }
 
 @media (prefers-reduced-motion: reduce) {

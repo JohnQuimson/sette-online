@@ -112,10 +112,10 @@ function key(event, card) {
       <div v-if="cards.length > 1" class="sort-btn" role="group" aria-label="Ordina le carte">
          <span class="sort-label">Ordina</span>
          <button type="button" title="Per seme, dalla più bassa alla più alta" @click="sortHandNow(false)">
-            basse prima
+            Crescente
          </button>
          <button type="button" title="Per seme, dalla più alta alla più bassa" @click="sortHandNow(true)">
-            alte prima
+            Decrescente
          </button>
       </div>
       <div class="hand" :style="{ '--n': ordered.length }" role="group" aria-label="Le tue carte">
@@ -124,7 +124,7 @@ function key(event, card) {
             :key="idOf(c)"
             :ref="(el) => (els[idOf(c)] = el)"
             class="slot"
-            :class="{ ready: enabled && isPlayable(c), dragging: dragId === idOf(c) }"
+            :class="{ ready: enabled && isPlayable(c), low: enabled && !isPlayable(c), dragging: dragId === idOf(c) }"
             :style="dragId === idOf(c) ? { transform: `translateX(${dragDx}px)` } : fanStyle(i)"
             :tabindex="enabled && isPlayable(c) ? 0 : -1"
             role="button"
@@ -229,15 +229,21 @@ function key(event, card) {
 
 .slot.ready {
    cursor: pointer;
+   transform: translateY(-8px);
 }
 
 .slot.ready:hover,
 .slot.ready:focus-visible {
-   transform: translateY(-10px);
+   transform: translateY(-18px);
    outline: none;
 }
 
-/* le carte che puoi giocare hanno un filo arancione */
+/* quando tocca a te le carte che non puoi giocare scendono un po' */
+.slot.low {
+   transform: translateY(6px);
+}
+
+/* le carte che puoi giocare hanno un filo del colore d'accento */
 .slot.ready :deep(.card) {
    box-shadow:
       0 0 0 2px var(--c-accent),
@@ -250,5 +256,28 @@ function key(event, card) {
    transition: none;
    cursor: grabbing;
    filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45));
+}
+
+/* Schermi bassi (telefono in orizzontale): "Ordina" in colonna nell'angolo in basso, senza la parola, così non copre
+   le carte sollevate */
+@media (max-height: 540px) {
+   .sort-btn {
+      top: auto;
+      bottom: 10px;
+      flex-direction: column;
+      align-items: stretch;
+      padding: 3px;
+      border-radius: 12px;
+   }
+
+   .sort-label {
+      display: none;
+   }
+
+   /* le carte lasciano libero l'angolo di "Ordina" */
+   .hand {
+      --cw: min(104px, 15dvh, calc((100cqw - 128px - var(--gap) * (var(--n) - 1)) / var(--n)));
+      padding-right: 100px;
+   }
 }
 </style>

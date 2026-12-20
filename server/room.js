@@ -34,6 +34,9 @@ import { shuffle, ranking } from '../shared/rules.js';
 import { seatStats } from '../shared/stats.js';
 
 const STATE_KEY = 'state';
+// TEMPO DISATTIVATO (20/12, restyling): niente tempo per mossa. Il codice del timer è rimasto tutto: per rimetterlo
+// basta `true` qui (e rimettere TimerSelect in sala d'attesa, Room.vue). Bot e raccolta automatica non dipendono da questo.
+const TURN_TIMER = false;
 
 // Casualità vera per mescolare (Math.random va bene per gioco tra amici, ma qui costa niente)
 const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -575,6 +578,8 @@ export class Room extends Server {
       if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può cambiarlo.');
       if (msg.stake !== undefined) return this.setStake(conn, msg.stake);
       if (msg.paidPlaces !== undefined) return this.setPaidPlaces(conn, msg.paidPlaces);
+      if (!TURN_TIMER && msg.turnSeconds)
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Il tempo per mossa per ora non c’è.');
       if (!TURN_SECONDS_OPTIONS.includes(msg.turnSeconds)) {
          return this.deny(conn, ERRORS.BAD_REQUEST, 'Tempo non valido.');
       }
@@ -628,6 +633,9 @@ export class Room extends Server {
       }
       const paused = msg.paused === true;
       if (paused === this.state.paused) return;
+      // PAUSA DISATTIVATA (20/12): non si mette più in pausa; "Riprendi" funziona ancora per una stanza rimasta in pausa.
+      // Per rimetterla: togliere questa riga e il commento intorno al pulsante in Game.vue.
+      if (paused) return this.deny(conn, ERRORS.NOT_ALLOWED, 'La pausa per ora non c’è.');
 
       if (paused) {
          const left = this.state.deadline === null ? null : Math.max(0, this.state.deadline - Date.now());
@@ -661,7 +669,7 @@ export class Room extends Server {
       } else if (s.game.phase === 'collecting') {
          // presa completa: se chi ha vinto non la raccoglie, si raccoglie da sola (anche senza timer per mossa)
          s.deadline = Date.now() + (remainingMs ?? COLLECT_READY_MS + COLLECT_AUTO_MS);
-      } else if (!s.turnSeconds) {
+      } else if (!TURN_TIMER || !s.turnSeconds) {
          s.deadline = null;
       } else {
          s.deadline = Date.now() + (remainingMs ?? s.turnSeconds * 1000 + extraMs);
@@ -806,7 +814,7 @@ export class Room extends Server {
               : s.deadline === null
                 ? null
                 : Math.max(0, s.deadline - Date.now());
-      return { seconds: s.turnSeconds, paused: s.paused, remainingMs };
+      return { seconds: TURN_TIMER ? s.turnSeconds : 0, paused: s.paused, remainingMs };
    }
 
    /** A ognuno la sua vista: le carte degli altri non partono mai dal server. */
@@ -821,7 +829,7 @@ export class Room extends Server {
          JSON.stringify({
             type: S.LOBBY,
             phase: this.state.phase,
-            turnSeconds: this.state.turnSeconds,
+            turnSeconds: TURN_TIMER ? this.state.turnSeconds : 0,
             stake: this.state.stake ?? 0,
             paidPlaces: this.state.paidPlaces ?? 1,
             spectators: this.spectatorList(excludeId).map(({ id, name, token }) => ({

@@ -1,13 +1,17 @@
 import { createApp } from 'vue';
-// Manrope per tutta l'interfaccia, Playfair Display per la scritta "Sette" (gli indici delle carte sono in theme.css)
-import '@fontsource/manrope/latin-400.css';
-import '@fontsource/manrope/latin-500.css';
-import '@fontsource/manrope/latin-600.css';
-import '@fontsource/manrope/latin-700.css';
-import '@fontsource/manrope/latin-800.css';
-import '@fontsource/playfair-display/latin-800.css';
+// Inter per i testi, Bricolage Grotesque per titoli, numeri e carte (restyling 20/12)
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-500.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import '@fontsource/inter/latin-800.css';
+import '@fontsource-variable/bricolage-grotesque/index.css';
+import '@fontsource-variable/fraunces/index.css'; // numeri "classici" delle carte (si sceglie nell'admin)
 import './theme.css';
 import App from './App.vue';
 import router from './router.js';
+import { refreshSite } from './lib/site.js';
+
+refreshSite(); // aspetto e rubrica scelti dal creatore
 
 createApp(App).use(router).mount('#app');
