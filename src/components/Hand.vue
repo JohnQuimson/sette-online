@@ -280,4 +280,45 @@ function key(event, card) {
       padding-right: 100px;
    }
 }
+
+/* Telefono in verticale: carte sempre della stessa misura (la mano non cambia altezza a ogni presa). Quando sono tante
+   si coprono un po', come tenute in mano: valore e seme in alto a sinistra restano in vista. */
+@media (max-width: 599px) and (orientation: portrait) {
+   .hand {
+      --cw: min(74px, 12dvh);
+      --step: min(6px, (100cqw - 24px - var(--cw) * var(--n)) / max(1, var(--n) - 1));
+      gap: 0;
+      padding-top: 42px;
+      padding-bottom: 10px;
+   }
+
+   .slot + .slot {
+      margin-left: var(--step);
+   }
+
+   /* coperte in parte: devono restare opache, altrimenti si vede quella sotto */
+   .slot :deep(.card.dim) {
+      opacity: 1;
+      filter: brightness(0.5) saturate(0.4);
+   }
+
+   .slot :deep(.card) {
+      box-shadow: -2px 0 6px rgba(0, 0, 0, 0.35);
+   }
+
+   .slot.ready :deep(.card) {
+      box-shadow:
+         0 0 0 2px var(--c-accent),
+         -2px 0 8px rgba(0, 0, 0, 0.45);
+   }
+}
+
+/* Telefoni piccoli in verticale (iPhone SE con le barre di Safari): ogni pixel serve al tavolo */
+@media (max-width: 599px) and (max-height: 600px) and (orientation: portrait) {
+   .hand {
+      --cw: 10.5dvh;
+      padding-top: 36px;
+      padding-bottom: 6px;
+   }
+}
 </style>

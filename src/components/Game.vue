@@ -15,6 +15,7 @@ import SpectatorHands from './SpectatorHands.vue';
 import MoneySettings from './MoneySettings.vue';
 import SuitIcon from './SuitIcon.vue';
 import SayBox from './SayBox.vue';
+import { phone } from '@/lib/screen.js';
 import { formatMoney } from '@/lib/money.js';
 import { seatColor, initialOf } from '@/lib/seats.js';
 
@@ -310,7 +311,7 @@ function toggleSound() {
    sound.setMuted(!soundOn.value);
 }
 
-// ---------- schermo intero e suggerimento di girare il telefono ----------
+// ---------- schermo intero ----------
 
 // Il browser del telefono ruba spazio con le sue barre: dove si può (Android, PC) si gioca a schermo intero.
 // Su iPhone non si può da Safari: lì aiuta aggiungere il sito alla schermata Home.
@@ -330,22 +331,6 @@ async function toggleFullscreen() {
       }
    } catch {
       // il browser ha detto di no: si resta come prima
-   }
-}
-
-const ROTATE_HINT_KEY = 'sette-rotate-hint';
-const rotateHintClosed = ref(false);
-try {
-   rotateHintClosed.value = localStorage.getItem(ROTATE_HINT_KEY) === 'off';
-} catch {
-   // archiviazione non disponibile: il suggerimento si vede finché non lo chiudi
-}
-function closeRotateHint() {
-   rotateHintClosed.value = true;
-   try {
-      localStorage.setItem(ROTATE_HINT_KEY, 'off');
-   } catch {
-      // vale solo per questa sessione
    }
 }
 
@@ -1128,12 +1113,6 @@ onBeforeUnmount(() => {
                <button type="button" class="btn btn-lg" @click="infoOpen = false">Chiudi</button>
             </section>
          </div>
-
-         <!-- Telefono in verticale: si gioca meglio girandolo -->
-         <p v-if="!rotateHintClosed" class="rotate-hint">
-            <span>↻ Gira il telefono: in orizzontale si gioca meglio</span>
-            <button type="button" class="link" aria-label="Chiudi il suggerimento" @click="closeRotateHint">✕</button>
-         </p>
       </div>
 
       <!-- PC: classifica viva a sinistra del tavolo -->
@@ -1216,6 +1195,13 @@ onBeforeUnmount(() => {
                >
                <span v-if="view.forbiddenBid !== null && canAct" class="forbidden"
                   >Non puoi dire <b>{{ view.forbiddenBid }}</b></span
+               >
+               <!-- telefono: le tue prese stanno qui, sempre in vista, anche mentre tocca a te -->
+               <span
+                  v-else-if="phone && !spectating && !bidding && myBid !== null && myBid !== undefined"
+                  class="mine-inline"
+                  >Le tue
+                  <b :class="{ exact: myTaken === myBid, over: myTaken > myBid }">{{ myTaken }}/{{ myBid }}</b></span
                >
             </p>
 
@@ -1314,7 +1300,9 @@ onBeforeUnmount(() => {
                   role="group"
                   aria-labelledby="change-title"
                >
-                  <p id="change-title" class="bid-title">Hai dichiarato {{ myBid }}. Vuoi cambiare?</p>
+                  <p id="change-title" class="bid-title">
+                     {{ phone ? `Hai detto ${myBid}. Cambi?` : `Hai dichiarato ${myBid}. Vuoi cambiare?` }}
+                  </p>
                   <div class="bid-grid">
                      <button
                         v-for="n in bidOptions"
@@ -1344,8 +1332,11 @@ onBeforeUnmount(() => {
                   <p class="do-text">{{ playHint }}</p>
                </div>
 
-               <!-- PC: quando non tocca a te, chi si aspetta (le tue prese stanno nel riquadro sotto) -->
-               <p v-else-if="roomy && (playingPhase || collectingPhase || bidding) && !finished" class="wait-text">
+               <!-- PC e telefono: quando non tocca a te, chi si aspetta (le tue prese stanno in un altro riquadro) -->
+               <p
+                  v-else-if="(roomy || phone) && (playingPhase || collectingPhase || bidding) && !finished"
+                  class="wait-text"
+               >
                   {{ took ? `${took.name} ha preso` : turnText }}
                </p>
 
@@ -2575,32 +2566,6 @@ onBeforeUnmount(() => {
    height: calc(min(104px, 15dvh) * 1.42 + 26px);
 }
 
-/* Il suggerimento di girare il telefono si vede solo sul telefono in verticale */
-.rotate-hint {
-   display: none;
-   position: absolute;
-   top: 4px;
-   left: 50%;
-   transform: translateX(-50%);
-   z-index: 7;
-   margin: 0;
-   width: max-content;
-   max-width: calc(100% - 16px);
-   align-items: center;
-   gap: 4px;
-   padding: 2px 4px 2px 12px;
-   border-radius: 999px;
-   background: var(--c-surface-2);
-   border: 1px solid var(--c-line-strong);
-   font-size: 0.85rem;
-   font-weight: 600;
-}
-
-.rotate-hint .link {
-   padding: 6px 10px;
-   text-decoration: none;
-}
-
 /* ---------- Riquadri sopra il tavolo: pausa e classifica finale ---------- */
 
 .overlay {
@@ -3353,14 +3318,6 @@ onBeforeUnmount(() => {
    }
 }
 
-/* ---------- Telefono in verticale ---------- */
-
-@media (max-width: 599px) and (orientation: portrait) {
-   .rotate-hint {
-      display: flex;
-   }
-}
-
 /* Telefono: il tabellone diventa solo l'icona, così i numeri da dichiarare stanno su una riga */
 @media (max-width: 599px) {
    .board-btn {
@@ -3770,5 +3727,155 @@ onBeforeUnmount(() => {
 .game:not(.roomy) .do-text {
    margin-top: 4px;
    font-size: 0.88rem;
+}
+
+/* ---------- Telefono: la striscia delle azioni è sempre alta uguale, così il tavolo non cambia misura a ogni turno ---------- */
+
+@media (max-width: 599px), (max-height: 540px) {
+   .bid-total .mine-inline {
+      color: var(--c-accent-soft);
+      font-weight: 600;
+   }
+
+   .mine-inline b.exact {
+      color: var(--c-success);
+   }
+
+   .mine-inline b.over {
+      color: var(--c-danger);
+   }
+
+   .wait-text {
+      display: grid;
+      place-items: center;
+      min-height: 52px;
+      padding: 4px 12px;
+      border-radius: 14px;
+      font-size: 0.95rem;
+      line-height: 1.2;
+   }
+
+   .play-box {
+      min-height: 52px;
+      justify-content: center;
+      align-items: center;
+      padding: 4px 12px;
+      border-radius: 14px;
+      background: var(--c-accent-bg);
+      text-align: center;
+   }
+
+   .game:not(.roomy) .do-title {
+      font-size: 1.15rem;
+   }
+
+   .game:not(.roomy) .do-text {
+      margin-top: 2px;
+      font-size: 0.82rem;
+      line-height: 1.2;
+   }
+
+   .do-box:not(.play-box) .step-label {
+      display: none; /* il pulsante dice già tutto */
+   }
+
+   .do-box .wide-btn {
+      min-height: 52px;
+   }
+}
+
+@media (max-width: 599px) and (orientation: portrait) {
+   .game {
+      gap: 6px;
+   }
+
+   .dock {
+      gap: 6px;
+   }
+
+   .bid-total {
+      justify-content: space-between;
+      padding: 4px 14px;
+   }
+
+   .bid-box {
+      padding: 6px 10px 8px;
+   }
+
+   .bid-title {
+      margin-bottom: 5px;
+   }
+
+   .bid {
+      min-height: 44px;
+   }
+
+   .hand-slot.empty {
+      height: calc(min(74px, 12dvh) * 1.42 + 52px);
+   }
+}
+
+@media (max-width: 599px) and (max-height: 600px) and (orientation: portrait) {
+   .hand-slot.empty {
+      height: calc(10.5dvh * 1.42 + 42px);
+   }
+
+   .wait-text,
+   .play-box {
+      min-height: 44px;
+   }
+
+   .game:not(.roomy) .do-title {
+      font-size: 1rem;
+   }
+}
+
+/* Telefono in orizzontale con le barre di Safari aperte: i numeri della dichiarazione ci stanno senza scorrere */
+@media (orientation: landscape) and (max-height: 300px) {
+   .game {
+      row-gap: 3px;
+   }
+
+   .bar {
+      padding-bottom: 2px;
+   }
+
+   .dock {
+      gap: 4px;
+   }
+
+   .bid-box {
+      padding: 5px 6px;
+   }
+
+   .bid-box .hint {
+      display: none;
+   }
+
+   .bid-title {
+      margin-bottom: 3px;
+      font-size: 0.78rem;
+      line-height: 1.2;
+   }
+
+   .bid {
+      min-height: 34px;
+      font-size: 1.05rem;
+   }
+}
+
+/* Telefono in orizzontale: dichiarate e prese su una riga sola nella colonna stretta */
+@media (orientation: landscape) and (max-height: 540px) {
+   .bid-total {
+      flex-direction: column;
+      gap: 0;
+      padding: 3px 6px;
+      font-size: 0.8rem;
+      white-space: nowrap;
+   }
+
+   .bid-total b {
+      font-size: 1.15em;
+   }
 }
 </style>

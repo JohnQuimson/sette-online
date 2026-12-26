@@ -1,7 +1,9 @@
 <script setup>
-import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { sound } from '@/lib/sound.js';
 import { drawSteps } from '@shared/game.js';
+import { tableLayout } from '@shared/table-layout.js';
+import { phone } from '@/lib/screen.js';
 import PlayingCard from './PlayingCard.vue';
 import SuitIcon from './SuitIcon.vue';
 import { seatColor, initialOf } from '@/lib/seats.js';
@@ -31,17 +33,58 @@ const isAddedBot = (seat) => props.players.find((p) => p.seat === seat)?.addedBo
 
 const n = computed(() => props.view.playerCount);
 
+// Telefono: posti e misure si calcolano dallo spazio vero, così niente si copre (vedi shared/table-layout.js).
+// Su PC e tablet restano le percentuali negli stili.
+const wrapEl = ref(null);
+const space = ref(null); // { w, h } in px
+let spaceObserver = null;
+onMounted(() => {
+   spaceObserver = new ResizeObserver(([entry]) => {
+      const { width: w, height: h } = entry.contentRect;
+      if (w && h) space.value = { w, h };
+   });
+   spaceObserver.observe(wrapEl.value);
+});
+onBeforeUnmount(() => spaceObserver?.disconnect());
+const compact = computed(() =>
+   phone.value && space.value ? tableLayout(space.value.w, space.value.h, n.value) : null,
+);
+const compactStyle = computed(() => {
+   const t = compact.value;
+   if (!t) return {};
+   return {
+      '--cw': `${t.cw}px`,
+      '--chip-h': `${t.chipH}px`,
+      '--pile-w': `${t.pileW}px`,
+      '--center-x': `${t.center.x}px`,
+      '--center-y': `${t.center.y}px`,
+   };
+});
+
 // Posizione di ogni giocatore: io (k = 0) in basso, poi in senso antiorario (verso destra, in alto, a sinistra)
 const seats = computed(() =>
    Array.from({ length: n.value }, (_, seat) => {
       // chi gioca sta in basso; chi guarda vede il tavolo dal posto 0
       const k = (seat - (props.view.pov ?? props.view.seat) + n.value) % n.value;
       const angle = Math.PI / 2 - (k * 2 * Math.PI) / n.value;
-      return { seat, c: Math.cos(angle), s: Math.sin(angle) };
+      return { seat, k, c: Math.cos(angle), s: Math.sin(angle) };
    }),
 );
 const seatOf = (seat) => seats.value[seat];
-const seatStyle = (s) => ({ '--cos': s.c.toFixed(4), '--sin': s.s.toFixed(4) });
+const seatStyle = (s) => {
+   const style = { '--cos': s.c.toFixed(4), '--sin': s.s.toFixed(4) };
+   const p = compact.value?.seats[s.k];
+   if (!p) return style;
+   return {
+      ...style,
+      '--chip-w': `${p.chip.w}px`,
+      ...(p.chip.w < 90 ? { '--name-size': '0.75rem', '--stat-size': '0.7rem' } : {}), // riquadro stretto: scritte un filo più piccole
+      '--chip-x': `${p.chip.x}px`,
+      '--chip-y': `${p.chip.y}px`,
+      '--card-x': `${p.card.x}px`,
+      '--card-y': `${p.card.y}px`,
+   };
+};
 // la pila delle prese sta dal lato del riquadro che guarda il centro del tavolo
 const pileSide = (s) => (s.c > 0.3 ? 'left' : 'right');
 // il numero dichiarato sta fuori dal riquadro dove c'è posto; ai lati del tavolo (poco spazio) verso il centro
@@ -98,6 +141,8 @@ const takenText = (seat) =>
    props.view.bids[seat] === null ? '–' : `${props.view.taken[seat]}/${props.view.bids[seat]}`;
 
 // Prese davanti a ogni giocatore: la presa appena vinta si aggiunge solo quando le carte sono arrivate
+// la carta che ha già giocato: sul telefono sta dove si vede il numero dichiarato, quindi il numero lascia il posto
+const hasPlayed = (seat) => plays.value.some((p) => p.seat === seat);
 const pileCount = (seat) => Math.max(0, props.view.taken[seat] - (props.shown && props.shown.winner === seat ? 1 : 0));
 
 const low = computed(() => props.timeFraction !== null && props.timeFraction < 0.25);
@@ -180,7 +225,9 @@ watch(
 
       const box = tableEl.value.getBoundingClientRect();
       const d = dealerSeat.value;
-      const from = { x: box.width * (0.5 + d.c * 0.19), y: box.height * (0.5 + d.s * 0.25) };
+      const from = compact.value
+         ? compact.value.seats[d.k].card
+         : { x: box.width * (0.5 + d.c * 0.19), y: box.height * (0.5 + d.s * 0.25) };
 
       flying.value.forEach((f, i) => {
          const el = flyEls[f.id];
@@ -218,9 +265,13 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 </script>
 
 <template>
-   <div class="table-wrap">
+   <div
+      ref="wrapEl"
+      class="table-wrap"
+      :class="{ compact: !!compact, 'compact-row': compact?.mode === 'row', 'no-cap': compact?.caption === false }"
+   >
       <div class="stage">
-         <div ref="tableEl" class="table" role="group" aria-label="Tavolo">
+         <div ref="tableEl" class="table" :style="compactStyle" role="group" aria-label="Tavolo">
             <div class="felt"></div>
 
             <!-- Al centro: la briscola scoperta e, di fianco, il mazzo con le carte rimaste -->
@@ -267,7 +318,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                  appena giocata non finisce mai sotto la pila -->
             <div v-for="s in seats" :key="'pile' + s.seat" class="seat pile-seat" :style="seatStyle(s)">
                <div class="pile" :class="pileSide(s)" :ref="(el) => (pileEls[s.seat] = el)">
-                  <template v-if="pileCount(s.seat) > 0">
+                  <template v-if="pileCount(s.seat) > 0 && !compact">
                      <span
                         v-for="i in Math.min(pileCount(s.seat), 4)"
                         :key="i"
@@ -353,7 +404,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
                <!-- Quanto ha dichiarato: grande a fianco del nome finché tutti hanno dichiarato -->
                <div
-                  v-if="showBids && view.bids[s.seat] !== null"
+                  v-if="showBids && view.bids[s.seat] !== null && !(compact && hasPlayed(s.seat))"
                   :key="'bid' + s.seat + '-' + view.handIndex + '-' + view.bids[s.seat]"
                   class="bidflash"
                   :class="bidSide(s)"
@@ -962,6 +1013,155 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
 .bar.low {
    background: var(--c-danger);
+}
+
+/* ---------- Telefono: posizioni e misure in px, calcolate da shared/table-layout.js ---------- */
+
+.compact .stage {
+   width: 100cqw;
+   height: 100cqh;
+   aspect-ratio: auto;
+}
+
+.compact .table {
+   --name-size: 0.84rem;
+   --stat-size: 0.74rem;
+}
+
+.compact .felt {
+   --rail-w: 8px;
+   inset: 24px 34px 18px;
+   border-radius: 120px;
+   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.compact .felt::after {
+   inset: 12px;
+}
+
+.compact .seat {
+   left: var(--chip-x);
+   top: var(--chip-y);
+}
+
+.compact .played,
+.compact .deckfront {
+   left: var(--card-x);
+   top: var(--card-y);
+}
+
+.compact .chip {
+   height: var(--chip-h);
+   min-height: 0;
+   padding: 2px 4px;
+   border-radius: 11px;
+   box-shadow: none;
+}
+
+.compact .txt {
+   width: 100%;
+   gap: 0;
+}
+
+.compact .nm,
+.compact .st {
+   line-height: 1.25;
+}
+
+/* la stella di chi ha preso per ultimo sta sull'angolo, come il dischetto del dealer: non ruba posto al nome */
+.compact .chip {
+   overflow: visible;
+}
+
+.compact .star {
+   position: absolute;
+   top: -11px;
+   left: -9px;
+   width: 20px;
+   height: 20px;
+   overflow: hidden;
+   border-radius: 50%;
+   border: 2px solid var(--c-panel);
+   background: var(--c-accent);
+   color: var(--c-accent-ink);
+   font-size: 0.7rem;
+   line-height: 16px;
+   text-align: center;
+}
+
+.compact .st b {
+   font-size: 0.84rem;
+}
+
+.compact .bot-tag {
+   display: none;
+}
+
+.compact .dealer {
+   top: -8px;
+   right: -8px;
+   width: 20px;
+   height: 20px;
+}
+
+.compact .table .center {
+   --cw: var(--pile-w);
+   left: var(--center-x);
+   top: var(--center-y);
+   gap: 6px;
+}
+
+.compact .pile-card {
+   position: relative;
+}
+
+/* basta la scritta della briscola, sotto le due carte; in orizzontale ai loro lati */
+.compact .cap {
+   position: absolute;
+   top: calc(100% + 4px);
+   left: calc(100% + 3px);
+   transform: translateX(-50%);
+   font-size: 0.62rem;
+   letter-spacing: 0.04em;
+}
+
+.compact .pile-card + .pile-card .cap {
+   display: none;
+}
+
+.compact.no-cap .cap {
+   display: none;
+}
+
+.compact-row:not(.no-cap) .cap {
+   top: 50%;
+   left: auto;
+   right: calc(100% + 6px);
+   transform: translateY(-50%);
+}
+
+.compact-row:not(.no-cap) .pile-card + .pile-card .cap {
+   display: block;
+   right: auto;
+   left: calc(100% + 6px);
+}
+
+/* le prese sono già scritte nel riquadro (1/3): niente mazzetti, le carte raccolte volano verso il riquadro */
+.compact .pile {
+   left: 50%;
+   right: auto;
+   margin-left: -11px;
+}
+
+/* il numero dichiarato sta dove poi andrà la carta giocata */
+.compact .bidflash {
+   left: calc(50% + var(--card-x) - var(--chip-x));
+   right: auto;
+   top: calc(50% + var(--card-y) - var(--chip-y));
+   width: 36px;
+   margin: -18px 0 0 -18px;
+   font-size: 1.3rem;
+   box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

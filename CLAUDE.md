@@ -334,6 +334,14 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    nell'ingranaggio (in un'altra scheda) solo sul dispositivo del creatore. **"Chi sei?"**: se c'è la rubrica, all'ingresso si
    tocca il proprio nome (ci si fida: nessun controllo, come da scelta di John); "Non sei in elenco? Scrivi il tuo nome" e
    "Voglio solo guardare" restano.
+   **Tavolo da telefono rifatto** (26/12, dagli screenshot di John su iPhone): con le percentuali i riquadri coprivano le carte
+   giocate, briscola e mazzo. Sul telefono (`phone` in [src/lib/screen.js](src/lib/screen.js), stessa condizione degli stili)
+   posti e misure li calcola [shared/table-layout.js](shared/table-layout.js) dallo spazio vero in px, in due disposizioni
+   (`stack` in verticale, `row` in orizzontale: carta di fianco al riquadro). I test controllano che da 4 a 7 giocatori niente
+   si copra: se si toccano le misure, aggiungere lì lo schermo nuovo. PC e tablet non cambiano. Sempre sul telefono: "Le tue
+   0/2" sta nella riga "Dichiarate N su M", la striscia delle azioni è alta uguale in tutta la mano (il tavolo non salta), niente
+   mazzetti delle prese, stella di chi ha preso sull'angolo del riquadro; in verticale le carte della mano hanno misura fissa e
+   si sovrappongono quando sono tante. Tolto il suggerimento "Gira il telefono".
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).
