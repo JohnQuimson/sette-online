@@ -1,6 +1,5 @@
-// Chi sei su questo dispositivo: un token segreto (per rientrare al tuo posto) e l'ultimo nome usato.
-// Da ospite basta il link della stanza. Con un profilo (nome + PIN, vedi profile.js) il token è quello del profilo:
-// accedendo da un altro dispositivo si rientra allo stesso posto.
+// Chi sei su questo dispositivo: un token segreto (per rientrare al tuo posto), il nome scelto dalla rubrica e l'ultima
+// stanza in cui sei entrato (chi riapre il link rientra subito, senza ripassare da "Chi sei?").
 
 // Per provare da solo con più schede: apri il sito con ?g=1, ?g=2, … e ogni scheda diventa un giocatore diverso
 // (token e nome separati). Il numero resta per quella scheda anche cambiando pagina o ricaricando.
@@ -17,7 +16,7 @@ function testSlot() {
 const slot = testSlot();
 const TOKEN_KEY = slot ? `sette-token-g${slot}` : 'sette-token';
 const NAME_KEY = slot ? `sette-name-g${slot}` : 'sette-name';
-const PROFILE_KEY = slot ? `sette-profile-g${slot}` : 'sette-profile';
+const ROOM_KEY = slot ? `sette-room-g${slot}` : 'sette-room';
 
 function read(key) {
    try {
@@ -32,14 +31,6 @@ function write(key, value) {
       localStorage.setItem(key, value);
    } catch {
       // archiviazione non disponibile (es. navigazione privata): vale solo per questa sessione
-   }
-}
-
-function remove(key) {
-   try {
-      localStorage.removeItem(key);
-   } catch {
-      // niente da togliere
    }
 }
 
@@ -59,29 +50,16 @@ export function getToken() {
 export const getSavedName = () => read(NAME_KEY) ?? '';
 export const saveName = (name) => write(NAME_KEY, name);
 
-/** Su questo dispositivo si è entrati con un profilo (non da ospite)? */
-export const isProfile = () => read(PROFILE_KEY) === '1';
-
-/** Accesso con profilo: da ora il token è quello del profilo. */
-export function setIdentity({ token, name }) {
-   write(TOKEN_KEY, token);
-   write(NAME_KEY, name);
-   write(PROFILE_KEY, '1');
-   sessionToken = token;
+/** L'ultima stanza in cui si è entrati da qui: { code, spectator }, o null. */
+export function getLastRoom() {
+   const [code, role] = (read(ROOM_KEY) ?? '').split(' ');
+   return code ? { code, spectator: role === 'guarda' } : null;
 }
+export const saveLastRoom = (code, spectator) => write(ROOM_KEY, spectator ? `${code} guarda` : code);
 
-/** Entrato con il codice di un altro dispositivo: da ora qui si è quel giocatore (da ospite, senza profilo). */
+/** Entrato con il codice di un altro dispositivo: da ora qui si è quel giocatore. */
 export function adoptIdentity({ token, name }) {
    write(TOKEN_KEY, token);
    write(NAME_KEY, name);
-   remove(PROFILE_KEY);
    sessionToken = token;
-}
-
-/** Esce dal profilo: il dispositivo torna senza identità (da ospite se ne crea una nuova). */
-export function logout() {
-   remove(TOKEN_KEY);
-   remove(NAME_KEY);
-   remove(PROFILE_KEY);
-   sessionToken = null;
 }

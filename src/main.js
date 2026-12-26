@@ -14,4 +14,16 @@ import { refreshSite } from './lib/site.js';
 
 refreshSite(); // aspetto e rubrica scelti dal creatore
 
+// Niente zoom su telefono e tablet. Chrome rispetta user-scalable=no (index.html); Safari su iPhone/iPad lo ignora,
+// quindi qui si fermano il pizzico (gesture*) e lo zoom a due dita. Il doppio tocco lo ferma touch-action in theme.css.
+const stopZoom = (e) => e.preventDefault();
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, stopZoom);
+document.addEventListener(
+   'touchmove',
+   (e) => {
+      if (e.touches.length > 1 || (e.scale !== undefined && e.scale !== 1)) e.preventDefault();
+   },
+   { passive: false },
+);
+
 createApp(App).use(router).mount('#app');

@@ -2,6 +2,8 @@
 //
 // Connessione: /parties/room/<CODICE>?token=<segreto del dispositivo>&name=<nome>[&role=spectator]
 //   - con role=spectator si entra a guardare senza giocare (in qualsiasi momento): si vede solo ciò che è pubblico;
+//   - name: conta solo se è nella rubrica degli amici ed è libero, altrimenti si entra come "Player N" (vedi names.js);
+//     chi ha già un posto tiene il nome che aveva;
 //   - il token identifica il giocatore: riaprendo il link con lo stesso token si torna al proprio posto;
 //   - non viene mai inviato agli altri giocatori.
 
@@ -38,7 +40,7 @@ export const C = {
    KICK: 'kick', // { seat } o { spectator: id } — solo l'host: espelle un giocatore o uno spettatore (in sala d'attesa libera il posto; a partita
    //                          iniziata al suo posto gioca un bot)
    ADD_BOT: 'add_bot', // {} — solo l'host, in sala d'attesa: aggiunge un giocatore bot (si toglie con KICK)
-   RENAME: 'rename', // { name } — in sala d'attesa, giocatori e spettatori: cambia il proprio nome (a partita iniziata no)
+   RENAME: 'rename', // { seat, name } — solo l'host: dà il nome a un giocatore (anche a se stesso), finché la partita non è finita
    LINK_CODE: 'link_code', // {} — un giocatore chiede un codice per continuare la partita da un altro dispositivo
    SAY: 'say', // { text } — un giocatore al tavolo scrive una nuvoletta accanto al suo nome (max MAX_SAY_LENGTH caratteri)
    SHOW_CARDS: 'show_cards', // { spectator: id, on: boolean } — solo l'host: uno spettatore vede (o smette di vedere) le mani di tutti

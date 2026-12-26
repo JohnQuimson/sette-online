@@ -399,7 +399,7 @@ const nextQuiz = () => {
          <h2>E su questo sito?</h2>
          <ol>
             <li>
-               Chi organizza crea la stanza e manda il <b>link</b> agli amici. Basta aprirlo e scrivere il proprio nome.
+               Chi organizza crea la stanza e manda il <b>link</b> agli amici. Basta aprirlo e toccare il proprio nome.
             </li>
             <li>Quando ci sono almeno 4 giocatori, chi ha creato la stanza preme <b>Avvia la partita</b>.</li>
             <li>

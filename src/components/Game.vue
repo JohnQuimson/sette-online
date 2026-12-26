@@ -15,15 +15,17 @@ import SpectatorHands from './SpectatorHands.vue';
 import MoneySettings from './MoneySettings.vue';
 import SuitIcon from './SuitIcon.vue';
 import SayBox from './SayBox.vue';
-import { phone } from '@/lib/screen.js';
+import PlayingCard from './PlayingCard.vue';
+import { phone, landscape, phoneLand } from '@/lib/screen.js';
 import { formatMoney } from '@/lib/money.js';
 import { seatColor, initialOf } from '@/lib/seats.js';
 
 // La partita vista dal tuo posto. Non decide nulla: mostra la vista del server e inoltra i tocchi.
 // Tre disposizioni (vedi gli stili in fondo):
 // - PC e tablet: barra in alto, tavolo al centro, colonna a destra con tabellone e azioni, mano in basso.
-// - Telefono in orizzontale: niente barra, il tavolo prende tutta l'altezza; la colonna a destra va dall'alto
-//   in fondo e contiene anche turno, tempo e link; la mano sta sotto il tavolo.
+// - Telefono in orizzontale: niente barra. A sinistra il tavolo a colonne (una per giocatore) e sotto la mano in riga;
+//   a destra una colonna con turno e icone, briscola, dichiarate, l'azione del momento, chat e i due "Ordina".
+//   "Classifica" si apre dentro quella colonna.
 // - In verticale: tutto in colonna, con la striscia delle azioni tra tavolo e mano.
 const props = defineProps({
    code: { type: String, required: true }, // codice della stanza
@@ -59,6 +61,7 @@ const emit = defineEmits([
    'begin',
    'stake',
    'paid-places',
+   'names',
 ]);
 
 // Tempi delle animazioni (ms)
@@ -503,11 +506,14 @@ const RANK_KEY = 'sette-rank-open'; // pannello sopra il tavolo (telefono, verti
 const RANK_DOCK_KEY = 'sette-rank-dock'; // nella colonna (schermo largo): di base aperta, c'è posto
 const rankPanel = ref(readFlag(RANK_KEY, false));
 const rankDock = ref(readFlag(RANK_DOCK_KEY, true));
-const rankOpen = computed(() => (roomy.value ? rankDock.value : rankPanel.value));
+const rankLand = ref(false); // telefono in orizzontale: nella colonna a destra, al posto di briscola e pulsanti
+const rankOpen = computed(() => (roomy.value ? rankDock.value : phoneLand.value ? rankLand.value : rankPanel.value));
 function toggleRank(open = !rankOpen.value) {
    if (roomy.value) {
       rankDock.value = open;
       writeFlag(RANK_DOCK_KEY, open);
+   } else if (phoneLand.value) {
+      rankLand.value = open;
    } else {
       rankPanel.value = open;
       writeFlag(RANK_KEY, open);
@@ -541,6 +547,9 @@ const afterText = computed(() =>
 
 // Quando tocca a te giocare: cosa puoi fare, in poche parole
 const SUIT_WORD = { H: 'cuori', D: 'quadri', S: 'picche', C: 'fiori' };
+const handRef = ref(null);
+const sortCards = (descending) => handRef.value?.sortHandNow(descending);
+
 const playHint = computed(() => {
    const lead = props.view.trick?.[0]?.card?.suit;
    if (!lead) return 'Apri tu la presa.';
@@ -738,12 +747,6 @@ onBeforeUnmount(() => {
          </div>
 
          <div class="tools">
-            <!-- telefono in orizzontale: la carta più bassa sta qui, sulla riga dell'ingranaggio, dove c'è posto -->
-            <span
-               class="low-chip in-tools"
-               :title="`Con ${view.playerCount} giocatori il mazzo parte dal ${lowestCard}`"
-               ><span class="low-short">dal</span><span class="low-card">{{ lowestCard }}</span></span
-            >
             <div class="menu-wrap">
                <button
                   type="button"
@@ -812,6 +815,20 @@ onBeforeUnmount(() => {
                            />
                         </svg>
                         <span>Storico partite</span>
+                     </button>
+                     <button
+                        v-if="phoneLand"
+                        type="button"
+                        role="menuitem"
+                        class="menu-item"
+                        @click="pick(() => (infoOpen = true))"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2" />
+                           <path d="M12 11v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                           <circle cx="12" cy="7.5" r="1.4" fill="currentColor" />
+                        </svg>
+                        <span>Informazioni</span>
                      </button>
                      <!-- Admin (solo il creatore): in un'altra scheda, così la partita resta aperta -->
                      <a
@@ -946,6 +963,24 @@ onBeforeUnmount(() => {
                            type="button"
                            role="menuitem"
                            class="menu-item"
+                           @click="pick(() => emit('names'))"
+                        >
+                           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                              <path
+                                 d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"
+                                 fill="none"
+                                 stroke="currentColor"
+                                 stroke-width="2"
+                                 stroke-linejoin="round"
+                              />
+                           </svg>
+                           <span>Nomi dei giocatori</span>
+                        </button>
+                        <button
+                           v-if="!finished"
+                           type="button"
+                           role="menuitem"
+                           class="menu-item"
                            @click="pick(() => (kickOpen = true))"
                         >
                            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
@@ -1048,7 +1083,7 @@ onBeforeUnmount(() => {
          </PokerTable>
 
          <!-- Nuvolette: solo chi gioca (chi guarda le legge e basta) -->
-         <SayBox v-if="!view.spectator" @say="emit('say', $event)" @edit="emit('words')" />
+         <SayBox v-if="!view.spectator && !phoneLand" @say="emit('say', $event)" @edit="emit('words')" />
 
          <!-- Riepilogo di fine mano, classifica finale, espulsioni -->
          <HandSummary
@@ -1186,10 +1221,41 @@ onBeforeUnmount(() => {
             </button>
          </div>
 
+         <!-- Telefono in orizzontale: la classifica si apre qui, al posto di briscola e pulsanti -->
+         <section v-if="phoneLand && rankOpen" class="land-rank" aria-label="Classifica">
+            <ol>
+               <li v-for="r in rankRows" :key="r.seat" :class="{ me: r.seat === view.seat, first: r.place === 1 }">
+                  <span class="lr-place">{{ r.place }}</span>
+                  <span class="lr-ava" :style="{ background: seatColor(r.seat) }" aria-hidden="true">{{
+                     initialOf(nameOf(r.seat))
+                  }}</span>
+                  <span class="lr-name">{{ nameOf(r.seat) }}</span>
+                  <b>{{ r.points }}</b>
+               </li>
+            </ol>
+         </section>
+
+         <!-- Telefono in orizzontale: la briscola sta qui, non sul tavolo -->
+         <div v-else-if="phone && landscape && !setupPhase && !finished" class="trump-box">
+            <span v-if="view.trump && !dealing" class="tb-card"><PlayingCard :card="view.trump" /></span>
+            <span class="tb-text">
+               <span v-if="view.trump && !dealing"
+                  >Briscola <b>{{ SUIT_WORD[view.trump.suit] }}</b></span
+               >
+               <span
+                  >Mano da <b>{{ view.cards }}</b> · dal <b>{{ lowestCard }}</b></span
+               >
+            </span>
+         </div>
+
          <!-- Le interazioni principali, in un riquadro a sé (su schermo largo sta in cima, staccato da classifica e chat) -->
          <div class="dock-main" :class="{ now: myTurn && !paused && !finished && !dealing }">
             <!-- Per tutta la partita: quante prese sono state dichiarate in questa mano; a chi chiude il giro, cosa non può dire -->
-            <p v-if="!setupPhase && !finished && !(roomy && !bidding)" class="bid-total" aria-live="polite">
+            <p
+               v-if="!setupPhase && !finished && !(roomy && !bidding) && !(phoneLand && rankOpen)"
+               class="bid-total"
+               aria-live="polite"
+            >
                <span
                   >Dichiarate <b>{{ declaredTotal }}</b> su {{ view.cards }}</span
                >
@@ -1350,6 +1416,19 @@ onBeforeUnmount(() => {
             </div>
          </div>
 
+         <!-- Telefono in orizzontale: chat e ordine delle carte, in fondo alla colonna -->
+         <div v-if="phoneLand && !spectating && !rankOpen" class="land-foot">
+            <SayBox docked @say="emit('say', $event)" @edit="emit('words')" />
+            <template v-if="view.hand.length > 1 && !dealing">
+               <button type="button" aria-label="Ordina crescente" @click="sortCards(false)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>Cresc.
+               </button>
+               <button type="button" aria-label="Ordina decrescente" @click="sortCards(true)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>Decr.
+               </button>
+            </template>
+         </div>
+
          <!-- Schermo largo: la classifica sta qui, sempre in vista (si chiude con "Classifica" in alto) -->
          <section v-if="roomy && !wide && rankOpen" class="dock-card dock-rank" aria-labelledby="dock-rank-title">
             <header class="card-head">
@@ -1404,7 +1483,7 @@ onBeforeUnmount(() => {
       </aside>
 
       <!-- Classifica (telefono e verticale): pannello sopra il tavolo, il tavolo resta in vista -->
-      <aside v-if="rankOpen && !roomy" class="rank-panel" aria-labelledby="rank-title">
+      <aside v-if="rankOpen && !roomy && !phoneLand" class="rank-panel" aria-labelledby="rank-title">
          <header class="rank-head">
             <h2 id="rank-title">Classifica</h2>
             <p class="muted rank-sub">
@@ -1443,6 +1522,8 @@ onBeforeUnmount(() => {
       <SpectatorHands v-if="view.hands" class="hand-slot spec-hands" :view="view" :players="players" />
       <Hand
          v-else-if="view.hand.length"
+         ref="handRef"
+         :flat="phoneLand"
          class="hand-slot"
          :class="{ concealed: dealing }"
          :cards="view.hand"
@@ -1843,8 +1924,7 @@ onBeforeUnmount(() => {
    white-space: nowrap;
 }
 
-.low-short,
-.low-chip.in-tools {
+.low-short {
    display: none;
 }
 
@@ -2671,13 +2751,6 @@ onBeforeUnmount(() => {
    }
 }
 
-@keyframes rank-down {
-   from {
-      opacity: 0;
-      transform: translateY(-12px);
-   }
-}
-
 .rank-head {
    display: flex;
    flex-wrap: wrap;
@@ -3120,204 +3193,6 @@ onBeforeUnmount(() => {
    }
 }
 
-/* ---------- Telefono in orizzontale: il tavolo prende tutta l'altezza ---------- */
-
-@media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) {
-   .game {
-      grid-template-columns: minmax(0, 1fr) clamp(186px, 22vw, 210px);
-      grid-template-rows: auto minmax(0, 1fr) auto;
-      grid-template-areas:
-         'table bar'
-         'table dock'
-         'hand dock';
-      gap: 6px 10px;
-   }
-
-   /* la classifica prende tutta la larghezza dello schermo, in alto: righe su più colonne, niente margini inutili */
-   .rank-panel {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      z-index: 1500;
-      width: auto;
-      justify-self: stretch; /* Chrome applica justify-self anche ai fixed: senza, si stringe a destra */
-      max-height: 100dvh;
-      margin: 0;
-      padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 8px
-         calc(8px + env(safe-area-inset-left));
-      gap: 4px;
-      border-radius: 0 0 16px 16px;
-      border-width: 0 0 1px;
-      background: var(--c-panel);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
-      animation-name: rank-down;
-   }
-
-   /* titolo, "dopo N turni" e chiudi su una riga sola */
-   .rank-head {
-      gap: 12px;
-   }
-
-   .rank-head h2 {
-      font-size: 1rem;
-   }
-
-   .rank-head {
-      flex-wrap: nowrap;
-   }
-
-   .rank-head .rank-sub {
-      order: 0;
-      flex-basis: auto;
-      margin-right: auto;
-   }
-
-   .rank-close {
-      width: 34px;
-      height: 34px;
-   }
-
-   .rank-list {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-      gap: 4px;
-   }
-
-   .rank-list li {
-      min-height: 40px;
-      padding: 3px 8px;
-      gap: 6px;
-   }
-
-   .rank-list li.first {
-      background: var(--c-surface);
-   }
-
-   .rpts {
-      font-size: 1.15rem;
-   }
-
-   /* la barra diventa la testa della colonna destra: info, turno (può andare a capo), tempo e link */
-   .bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px 6px;
-      min-height: 0;
-      padding: 2px 0 6px;
-   }
-
-   .info {
-      font-size: 0.8rem;
-      gap: 2px 4px;
-   }
-
-   .room-code {
-      font-size: 0.72rem;
-      padding: 1px 6px;
-   }
-
-   .turn-line {
-      justify-content: space-between;
-      font-size: 1.05rem;
-      line-height: 1.2;
-   }
-
-   .turn {
-      white-space: normal;
-   }
-
-   .tools {
-      flex: 1;
-      margin-left: auto;
-      gap: 6px;
-   }
-
-   .info .low-chip {
-      display: none;
-   }
-
-   .low-chip.in-tools {
-      display: inline-flex;
-      margin-right: auto;
-   }
-
-   .clock {
-      font-size: 1.05rem;
-   }
-
-   .dock {
-      gap: 8px;
-   }
-
-   .board-btn {
-      min-height: 44px;
-      font-size: 0.9rem;
-      border-radius: 12px;
-   }
-
-   .action {
-      justify-content: flex-start;
-   }
-
-   .bid-box {
-      padding: 8px;
-      border-radius: 14px;
-   }
-
-   .bid-title {
-      margin-bottom: 6px;
-      font-size: 0.85rem;
-   }
-
-   .bid-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 5px;
-   }
-
-   .bid {
-      min-height: 44px;
-      font-size: 1.2rem;
-      border-radius: 10px;
-   }
-
-   .hint {
-      margin-top: 6px;
-      font-size: 0.75rem;
-   }
-
-   .wide-btn {
-      min-height: 52px;
-      padding: 0 10px;
-      font-size: 1rem;
-   }
-
-   .mine-box {
-      padding: 8px;
-      border-radius: 14px;
-   }
-
-   .mine-value {
-      font-size: 1.8rem;
-   }
-
-   .overlay {
-      inset: 4% 6%;
-      gap: 8px;
-      padding: 12px;
-   }
-
-   .overlay-title {
-      font-size: 1.1rem;
-   }
-
-   .ranking li {
-      min-height: 36px;
-   }
-}
-
 /* Telefono: il tabellone diventa solo l'icona, così i numeri da dichiarare stanno su una riga */
 @media (max-width: 599px) {
    .board-btn {
@@ -3544,7 +3419,7 @@ onBeforeUnmount(() => {
    padding: 18px 0 16px;
 }
 
-.wide .dock-tabs {
+.game.wide .dock-tabs {
    display: none;
 }
 
@@ -3830,52 +3705,297 @@ onBeforeUnmount(() => {
    }
 }
 
-/* Telefono in orizzontale con le barre di Safari aperte: i numeri della dichiarazione ci stanno senza scorrere */
-@media (orientation: landscape) and (max-height: 300px) {
+/* ---------- Telefono in orizzontale: tavolo a colonne e mano a sinistra, tutto il resto nella colonna a destra ---------- */
+
+.trump-box {
+   display: flex;
+   align-items: center;
+   gap: 9px;
+   flex-shrink: 0;
+   padding: 5px 9px;
+   border-radius: 11px;
+   background: var(--c-panel);
+   border: 1px solid var(--c-line);
+   color: var(--c-muted);
+   font-size: 0.76rem;
+   line-height: 1.35;
+}
+
+.trump-box b {
+   color: var(--c-text);
+}
+
+.tb-card {
+   --cw: 25px;
+   display: flex;
+}
+
+.tb-text {
+   display: flex;
+   flex-direction: column;
+   white-space: nowrap;
+}
+
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) {
    .game {
-      row-gap: 3px;
+      grid-template-columns: minmax(0, 1fr) 196px;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-areas:
+         'table bar'
+         'table dock'
+         'hand dock';
+      gap: 6px 10px;
    }
 
    .bar {
-      padding-bottom: 2px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 5px;
+      min-height: 0;
+      padding: 0;
+      border: 0;
    }
 
-   .dock {
-      gap: 4px;
+   .info {
+      flex: 1;
+      flex-wrap: nowrap;
+      gap: 5px;
+      font-size: 0.82rem;
+   }
+
+   .hand-no {
+      margin-right: auto;
+      white-space: nowrap;
+   }
+
+   /* stanno nel menu e nella colonna */
+   .info .low-chip,
+   .info .info-btn,
+   .info .watch-tag {
+      display: none;
+   }
+
+   .top-btn,
+   .tool-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+   }
+
+   .top-btn.on {
+      background: var(--c-accent);
+      border-color: var(--c-accent);
+   }
+
+   .top-btn.on svg {
+      color: var(--c-accent-ink);
+   }
+
+   .menu {
+      max-height: calc(100dvh - 60px);
+      overflow-y: auto;
+   }
+
+   .game .dock {
+      padding: 0;
+      gap: 6px;
+   }
+
+   .bid-total {
+      order: 0;
+      flex-direction: row;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0 8px;
+      padding: 0 3px;
+      background: none;
+      font-size: 0.78rem;
+      white-space: nowrap;
+   }
+
+   .bid-total b {
+      font-size: 1.1em;
+   }
+
+   /* lo dice già il numero barrato */
+   .bid-total .forbidden {
+      display: none;
+   }
+
+   .action {
+      justify-content: flex-start;
+   }
+
+   .play-box {
+      align-items: flex-start;
+      padding: 8px 11px;
+      border: 2px solid var(--c-accent);
+      background: var(--c-surface);
+      text-align: left;
+   }
+
+   .wait-text {
+      min-height: 46px;
    }
 
    .bid-box {
-      padding: 5px 6px;
+      padding: 7px;
+      border-radius: 13px;
+   }
+
+   .bid-title {
+      margin-bottom: 5px;
+      font-size: 0.82rem;
+      line-height: 1.2;
+   }
+
+   .bid-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+   }
+
+   .bid {
+      min-height: clamp(34px, 12dvh, 44px);
+      font-size: 1.15rem;
+      border-radius: 10px;
    }
 
    .bid-box .hint {
       display: none;
    }
 
-   .bid-title {
-      margin-bottom: 3px;
-      font-size: 0.78rem;
-      line-height: 1.2;
+   .hint {
+      margin-top: 2px;
+      font-size: 0.75rem;
    }
 
-   .bid {
-      min-height: 34px;
-      font-size: 1.05rem;
+   .wide-btn {
+      min-height: 48px;
+      padding: 0 10px;
+      font-size: 1rem;
    }
-}
 
-/* Telefono in orizzontale: dichiarate e prese su una riga sola nella colonna stretta */
-@media (orientation: landscape) and (max-height: 540px) {
-   .bid-total {
-      flex-direction: column;
-      gap: 0;
-      padding: 3px 6px;
+   .land-foot {
+      display: flex;
+      gap: 5px;
+      flex-shrink: 0;
+   }
+
+   .land-foot > button {
+      flex: 1.5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      height: 36px;
+      padding: 0;
+      border-radius: 11px;
+      border: 1px solid var(--c-line-strong);
+      background: var(--c-surface);
+      color: var(--c-text);
+      font: inherit;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+   }
+
+   .land-foot > button svg {
+      width: 13px;
+      height: 13px;
+      fill: none;
+      stroke: var(--c-accent);
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+   }
+
+   .land-foot > button:focus-visible {
+      outline: 2px solid var(--c-focus);
+      outline-offset: 1px;
+   }
+
+   /* con la classifica aperta l'azione resta in fondo, sempre in vista */
+   .land-rank {
+      flex: 0 1 auto;
+      min-height: 60px;
+      overflow-y: auto;
+      padding: 4px;
+      border-radius: 11px;
+      background: var(--c-panel);
+      border: 1px solid var(--c-line);
+   }
+
+   .land-rank ol {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+   }
+
+   .land-rank li {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 25px;
+      padding: 0 6px;
+      border-radius: 7px;
       font-size: 0.8rem;
+   }
+
+   .land-rank li.me {
+      background: var(--c-surface-2);
+   }
+
+   .lr-place {
+      width: 0.8em;
+      font-weight: 700;
+      color: var(--c-muted);
+   }
+
+   .land-rank li.first .lr-place {
+      color: var(--c-accent);
+   }
+
+   .lr-ava {
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      width: 18px;
+      height: 18px;
+      border-radius: 30%;
+      color: #14110d;
+      font-size: 0.65rem;
+      font-weight: 800;
+   }
+
+   .lr-name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
    }
 
-   .bid-total b {
-      font-size: 1.15em;
+   .land-rank + .dock-main .action {
+      flex: 1 0 auto;
+   }
+
+   /* la mano tiene sempre la stessa altezza: il tavolo non cambia misura */
+   .hand-slot:not(.spec-hands) {
+      height: calc(min(66px, 19dvh) * 1.42 + 18px);
+   }
+
+   .overlay {
+      inset: 4% 6%;
+      gap: 8px;
+      padding: 12px;
+   }
+
+   .overlay-title {
+      font-size: 1.1rem;
+   }
+
+   .ranking li {
+      min-height: 36px;
    }
 }
 </style>

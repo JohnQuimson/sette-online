@@ -4,8 +4,9 @@
 //
 // Due disposizioni:
 // - 'stack' (verticale): la carta di chi sta in alto è sotto il suo riquadro, la mia sopra il mio;
-// - 'row' (orizzontale, spazio basso): le carte stanno di fianco ai riquadri.
-// In entrambe la carta di chi sta ai lati è di fianco al riquadro, verso il centro.
+//   Chi sta ai lati ha la carta di fianco al riquadro, verso il centro;
+// - 'lanes' (orizzontale): una colonna per giocatore, riquadro sopra e carta sotto. Il turno va da sinistra a destra e
+//   io sto in mezzo. Briscola e mazzo non sono sul tavolo: la briscola è nella colonna a destra (Game.vue).
 
 export const CARD_RATIO = 1.42;
 const EDGE = 9; // il dischetto del dealer sporge dal riquadro
@@ -19,13 +20,15 @@ const clamp = (min, v, max) => Math.max(min, Math.min(v, max));
  * @param {number} w larghezza dello spazio in px
  * @param {number} h altezza dello spazio in px
  * @param {number} n giocatori (4-7)
+ * @param {boolean} landscape telefono in orizzontale
  * @returns posti in ordine: 0 = io (in basso), poi in senso antiorario (destra, alto, sinistra).
  *   `x`, `y` sono sempre il centro dell'elemento.
  */
-export function tableLayout(w, h, n) {
+export function tableLayout(w, h, n, landscape = false) {
+   if (landscape) return lanes(w, h, n);
    const top = n % 2 === 0 ? 1 : 2; // quanti giocatori in alto
    const side = (n - 1 - top) / 2; // quanti per lato
-   return h >= w * 0.55 ? stack(w, h, top, side) : row(w, h, top, side);
+   return stack(w, h, top, side);
 }
 
 function stack(w, h, top, side) {
@@ -38,8 +41,8 @@ function stack(w, h, top, side) {
    const pileW = cw * 0.85;
    // al centro, tra le due file ai lati: briscola e mazzo, e le due carte di chi sta in alto se sono in due
    const middle = Math.max(2 * pileW + 6, top === 2 ? 2 * cw + 2 * GAP : 0);
-   const chipW = Math.min(132, (w - 2 * cw - middle - 4 * GAP - 2) / 2);
-   const wideW = Math.min(150, top === 2 ? (w - 2 * EDGE - GAP) / 2 : w * 0.42); // sopra e sotto c'è più posto
+   const chipW = Math.min(132, (w - 2 * cw - middle - 4 * GAP - 2 - EDGE) / 2); // a destra il dischetto del dealer
+   const wideW = Math.min(150, top === 2 ? (w - 2 * EDGE - 3 * GAP) / 2 : w * 0.42); // sopra e sotto c'è più posto
 
    const seats = [];
    seats[0] = {
@@ -60,7 +63,7 @@ function stack(w, h, top, side) {
    const to = h - CHAT - half;
    const ys = side === 1 ? [(from + to) / 2] : spread(from, to, 2 * half + GAP);
 
-   const right = ys.map((y) => sideSeat(w, y, chipW, cw, 1)).reverse(); // dal basso verso l'alto
+   const right = ys.map((y) => sideSeat(w - EDGE + 1, y, chipW, cw, 1)).reverse(); // dal basso verso l'alto
    const left = ys.map((y) => sideSeat(w, y, chipW, cw, -1));
    const topSeats = tops.map((t) => ({ chip: { x: t.chip, y: topY, w: wideW }, card: { x: t.card, y: topCardY } }));
 
@@ -76,46 +79,31 @@ function stack(w, h, top, side) {
    };
 }
 
-function row(width, h, top, side) {
-   const w = width - EDGE; // a destra resta il posto per il dischetto del dealer
-   const chipH = 38;
-   const groups = top + 2; // riquadro + carta, affiancati in alto (le due file ai lati e chi sta sopra)
-   const byHeight = (h - EDGE - 2 - 2 * GAP) / 3 / CARD_RATIO;
-   const byWidth = (w - 2 - (groups - 1) * GAP * 1.5) / groups - GAP - 74; // il nome ha bisogno di almeno 74px
-   const cw = clamp(28, Math.min(byHeight, byWidth), 44);
+function lanes(w, h, n) {
+   const pad = 10; // il bordo del tavolo
+   const laneW = (w - 2 * pad) / n;
+   const chipH = 34;
+   const chipW = Math.min(132, laneW - 4);
+   const cw = clamp(28, Math.min((h - 2 * pad - EDGE - chipH - GAP - 4) / CARD_RATIO, laneW - 12), 76);
    const ch = cw * CARD_RATIO;
-   const pileW = cw;
-   // non più larghi di 104px: tra una carta e il riquadro del vicino deve restare spazio, o non si capisce di chi è
-   const chipW = Math.min(104, (w - 2 - (groups - 1) * GAP * 1.5) / groups - GAP - cw);
-   const groupW = chipW + GAP + cw;
-   const rowH = Math.max(chipH, ch);
-
-   // riquadro e carta affiancati, centrati in x
-   const pair = (x, y, dir = 1) => ({
-      chip: { x: x - (dir * (GAP + cw)) / 2, y, w: chipW },
-      card: { x: x + (dir * (chipW + GAP)) / 2, y },
-   });
-   const topY = EDGE + rowH / 2;
-   const mine = pair(w / 2, h - rowH / 2 - 2);
-   const topSeats =
-      top === 1
-         ? [pair(w / 2, topY)]
-         : [pair(w / 2 + groupW / 2 + GAP * 0.75, topY, -1), pair(w / 2 - groupW / 2 - GAP * 0.75, topY)];
-
-   const from = topY;
-   const to = h - CHAT - rowH / 2;
-   const ys = side === 1 ? [(EDGE + h - CHAT) / 2] : spread(from, to, rowH + GAP);
-   const right = ys.map((y) => sideSeat(w, y, chipW, cw, 1)).reverse();
-   const left = ys.map((y) => sideSeat(w, y, chipW, cw, -1));
-
+   const top = Math.max(pad + EDGE, (h - chipH - GAP - ch) / 2);
+   const middle = Math.floor((n - 1) / 2); // la mia colonna
    return {
-      mode: 'row',
-      caption: w - 2 * (chipW + GAP + cw) - 2 * pileW > 190, // "briscola" e "mazzo" ai lati, solo se ci stanno
+      mode: 'lanes',
+      caption: false,
       chipH,
       cw,
-      pileW,
-      center: { x: w / 2, y: (topY + mine.chip.y) / 2 },
-      seats: [mine, ...right, ...topSeats, ...left],
+      pileW: cw,
+      center: null,
+      seats: Array.from({ length: n }, (_, k) => {
+         const lane = (k + middle) % n;
+         const x = pad + laneW * (lane + 0.5);
+         return {
+            lane,
+            chip: { x, y: top + chipH / 2, w: chipW },
+            card: { x, y: top + chipH + GAP + ch / 2 },
+         };
+      }),
    };
 }
 

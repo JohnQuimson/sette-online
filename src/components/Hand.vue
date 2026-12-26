@@ -9,6 +9,7 @@ const props = defineProps({
    cards: { type: Array, required: true }, // [{ suit, value }]
    playable: { type: Array, required: true }, // carte ammesse adesso (vuoto se non è il tuo turno)
    enabled: { type: Boolean, default: false }, // è il tuo turno e puoi giocare
+   flat: { type: Boolean, default: false }, // telefono in orizzontale: carte in riga, senza ventaglio
 });
 const emit = defineEmits(['play']);
 
@@ -35,6 +36,7 @@ const ordered = computed(() => order.value.map((id) => byId.value[id]).filter(Bo
 // Le carte un po' a ventaglio, come tenute in mano: ruotate verso l'esterno e più basse ai lati.
 // Usa `rotate` e `translate` (non `transform`), così il sollevamento e il trascinamento si sommano.
 function fanStyle(index) {
+   if (props.flat) return {};
    const n = ordered.value.length;
    const t = index - (n - 1) / 2;
    const step = Math.min(3, 12 / Math.max(1, n));
@@ -44,6 +46,7 @@ function fanStyle(index) {
 // "Ordina": per seme, alternando semi neri e rossi; "basse prima" (dalla più bassa alla più alta) o "alte prima"
 // (lo stesso ordine al contrario). Solo un tocco, mai automatico.
 const sortHandNow = (descending = false) => (order.value = sortHand(props.cards, { descending }).map(idOf));
+defineExpose({ sortHandNow }); // sul telefono in orizzontale i pulsanti stanno nella colonna a destra (Game.vue)
 
 // ---------- tocco e trascinamento ----------
 
@@ -109,7 +112,7 @@ function key(event, card) {
 
 <template>
    <div class="hand-wrap">
-      <div v-if="cards.length > 1" class="sort-btn" role="group" aria-label="Ordina le carte">
+      <div v-if="cards.length > 1 && !flat" class="sort-btn" role="group" aria-label="Ordina le carte">
          <span class="sort-label">Ordina</span>
          <button type="button" title="Per seme, dalla più bassa alla più alta" @click="sortHandNow(false)">
             Crescente
@@ -258,26 +261,17 @@ function key(event, card) {
    filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45));
 }
 
-/* Schermi bassi (telefono in orizzontale): "Ordina" in colonna nell'angolo in basso, senza la parola, così non copre
-   le carte sollevate */
-@media (max-height: 540px) {
-   .sort-btn {
-      top: auto;
-      bottom: 10px;
-      flex-direction: column;
-      align-items: stretch;
-      padding: 3px;
-      border-radius: 12px;
-   }
-
-   .sort-label {
-      display: none;
-   }
-
-   /* le carte lasciano libero l'angolo di "Ordina" */
+/* Telefono in orizzontale: carte in riga, sempre della stessa misura, senza ventaglio */
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 600px) {
    .hand {
-      --cw: min(104px, 15dvh, calc((100cqw - 128px - var(--gap) * (var(--n) - 1)) / var(--n)));
-      padding-right: 100px;
+      --gap: 6px;
+      --cw: min(66px, 19dvh, calc((100cqw - 8px - var(--gap) * (var(--n) - 1)) / var(--n)));
+      padding-top: 14px;
+      padding-bottom: 4px;
+   }
+
+   .slot.low {
+      transform: translateY(3px);
    }
 }
 

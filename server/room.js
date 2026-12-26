@@ -29,6 +29,7 @@ import {
    autoAction,
    ACTIONS,
 } from '../shared/game.js';
+import { assignName, rosterName, isTaken, SPECTATOR_LABEL } from '../shared/names.js';
 import { botAction, botDelayMs } from '../shared/bot.js';
 import { shuffle, ranking } from '../shared/rules.js';
 import { seatStats } from '../shared/stats.js';
@@ -132,9 +133,11 @@ export class Room extends Server {
       const token = url.searchParams.get('token') ?? '';
       const name = cleanName(url.searchParams.get('name'));
 
-      if (!isValidRoomCode(this.name) || !/^[\w-]{16,64}$/.test(token) || !name) {
+      if (!isValidRoomCode(this.name) || !/^[\w-]{16,64}$/.test(token)) {
          return this.reject(conn, ERRORS.BAD_REQUEST, 'Richiesta non valida.');
       }
+      // la rubrica si legge prima di guardare lo stato: mentre si aspetta la risposta può arrivare qualcun altro
+      const roster = this.state.players.some((p) => p.token === token) ? [] : await this.getRoster();
       // una stanza nasce solo con il PIN del creatore: senza giocatori serve il codice riservato dal cancello
       if (
          !this.state.players.length &&
@@ -174,7 +177,9 @@ export class Room extends Server {
          if (this.spectatorList().length >= MAX_SPECTATORS && !this.spectatorList().some((s) => s.token === token)) {
             return this.reject(conn, ERRORS.ROOM_FULL, `Ci sono già ${MAX_SPECTATORS} spettatori.`);
          }
-         conn.setState({ token, spectator: true, name });
+         const others = this.spectatorList().filter((s) => s.token !== token);
+         const taken = [...this.state.players, ...others].map((p) => p.name);
+         conn.setState({ token, spectator: true, name: assignName(name, roster, taken, SPECTATOR_LABEL) });
          this.send(conn, { type: S.WELCOME, seat: null, spectator: true });
          this.broadcastLobby();
          this.sendGame(conn);
@@ -188,11 +193,11 @@ export class Room extends Server {
          if (this.state.players.length >= MAX_PLAYERS) {
             return this.reject(conn, ERRORS.ROOM_FULL, `La stanza è piena (massimo ${MAX_PLAYERS}).`);
          }
-         player = { token, name, seat: this.state.players.length };
+         const watching = this.spectatorList().filter((s) => s.token !== token);
+         const taken = [...this.state.players, ...watching].map((p) => p.name);
+         player = { token, name: assignName(name, roster, taken), seat: this.state.players.length };
          this.state.players.push(player);
          this.state.cardViewers = this.state.cardViewers.filter((t) => t !== token); // ora gioca: niente vista sulle mani
-      } else if (this.state.phase === 'lobby') {
-         player.name = name; // in sala d'attesa si può cambiare nome rientrando
       } else if (player.bot && !player.addedBot) {
          // espulso a partita iniziata: se riapre il link riprende il suo posto, che il bot teneva al caldo
          player.bot = false;
@@ -227,8 +232,6 @@ export class Room extends Server {
       } catch {
          msg = null;
       }
-      // chi guarda non è un giocatore, ma il nome lo può cambiare lo stesso
-      if (!player && msg?.type === C.RENAME && conn.state?.spectator) return this.rename(conn, null, msg);
       if (!player || !msg || typeof msg !== 'object')
          return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non valido.');
 
@@ -337,19 +340,40 @@ export class Room extends Server {
       this.broadcastLobby();
    }
 
-   /** Cambia il proprio nome. Solo in sala d'attesa: a partita iniziata (anche al tavolo) i nomi restano com'erano. */
+   /** La rubrica degli amici (la decide il creatore del sito in /admin). Se non si riesce a leggerla è vuota. */
+   async getRoster() {
+      try {
+         return (await this.env.Gate.get(this.env.Gate.idFromName('gate')).getSite()).roster ?? [];
+      } catch (error) {
+         console.error('rubrica non letta', error);
+         return [];
+      }
+   }
+
+   /** Chi è già nella stanza (solo i nomi): il modulo d'ingresso li mostra come occupati. */
+   onRequest(request) {
+      if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 });
+      const names = [...this.state.players, ...this.spectatorList()].map((p) => p.name);
+      return Response.json({ names }, { headers: { 'cache-control': 'no-store' } });
+   }
+
+   /** L'host dà il nome a un giocatore (nessuno cambia il proprio). A partita finita no: è già nello storico. */
    async rename(conn, player, msg) {
-      if (this.state.phase !== 'lobby') {
-         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Il nome si cambia solo in sala d’attesa, prima di iniziare.');
+      if (player.seat !== 0) return this.deny(conn, ERRORS.NOT_ALLOWED, 'I nomi li decide chi ha creato la stanza.');
+      const wanted = cleanName(msg.name);
+      if (!wanted) return this.deny(conn, ERRORS.BAD_REQUEST, 'Scrivi un nome.');
+      const target = this.state.players.find((p) => p.seat === msg.seat && !p.addedBot);
+      const name = rosterName(wanted, await this.getRoster()) ?? wanted;
+      if (this.state.game?.phase === 'finished') {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'La partita è finita: i nomi sono già nello storico.');
       }
-      const name = cleanName(msg.name);
-      if (!name) return this.deny(conn, ERRORS.BAD_REQUEST, 'Scrivi un nome.');
-      if (player) {
-         player.name = name;
-         await this.save();
-      } else {
-         conn.setState({ ...conn.state, name }); // chi guarda: il nome vive nella connessione
-      }
+      // mentre si leggeva la rubrica può essere uscito
+      if (!target || !this.state.players.includes(target))
+         return this.deny(conn, ERRORS.BAD_REQUEST, 'Giocatore non trovato.');
+      const others = [...this.state.players.filter((p) => p !== target), ...this.spectatorList()].map((p) => p.name);
+      if (isTaken(name, others)) return this.deny(conn, ERRORS.NOT_ALLOWED, `${name} è già nella stanza.`);
+      target.name = name;
+      await this.save();
       this.broadcastLobby();
    }
 
@@ -496,6 +520,7 @@ export class Room extends Server {
 
    /** L'host aggiunge un bot in sala d'attesa: occupa un posto come un giocatore qualsiasi. */
    async addBot(conn, player) {
+      const roster = await this.getRoster(); // un bot non prende il nome di un amico
       if (player.seat !== 0) {
          return this.deny(conn, ERRORS.NOT_ALLOWED, 'Solo chi ha creato la stanza può aggiungere bot.');
       }
@@ -505,7 +530,7 @@ export class Room extends Server {
       if (this.state.players.length >= MAX_PLAYERS) {
          return this.deny(conn, ERRORS.ROOM_FULL, `La stanza è piena (massimo ${MAX_PLAYERS}).`);
       }
-      const used = new Set(this.state.players.map((p) => p.name.toLowerCase()));
+      const used = new Set([...this.state.players.map((p) => p.name), ...roster].map((n) => n.toLowerCase()));
       const free = BOT_NAMES.filter((n) => !used.has(n.toLowerCase()));
       const name = free.length ? free[Math.floor(random() * free.length)] : `Bot ${this.state.players.length + 1}`;
       const token = `bot-${crypto.randomUUID()}`; // nessun dispositivo lo usa: serve solo a distinguerlo

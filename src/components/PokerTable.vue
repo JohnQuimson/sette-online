@@ -3,7 +3,7 @@ import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { sound } from '@/lib/sound.js';
 import { drawSteps } from '@shared/game.js';
 import { tableLayout } from '@shared/table-layout.js';
-import { phone } from '@/lib/screen.js';
+import { phone, landscape } from '@/lib/screen.js';
 import PlayingCard from './PlayingCard.vue';
 import SuitIcon from './SuitIcon.vue';
 import { seatColor, initialOf } from '@/lib/seats.js';
@@ -47,8 +47,9 @@ onMounted(() => {
 });
 onBeforeUnmount(() => spaceObserver?.disconnect());
 const compact = computed(() =>
-   phone.value && space.value ? tableLayout(space.value.w, space.value.h, n.value) : null,
+   phone.value && space.value ? tableLayout(space.value.w, space.value.h, n.value, landscape.value) : null,
 );
+const lanes = computed(() => compact.value?.mode === 'lanes'); // telefono in orizzontale: una colonna per giocatore
 const compactStyle = computed(() => {
    const t = compact.value;
    if (!t) return {};
@@ -56,8 +57,7 @@ const compactStyle = computed(() => {
       '--cw': `${t.cw}px`,
       '--chip-h': `${t.chipH}px`,
       '--pile-w': `${t.pileW}px`,
-      '--center-x': `${t.center.x}px`,
-      '--center-y': `${t.center.y}px`,
+      ...(t.center ? { '--center-x': `${t.center.x}px`, '--center-y': `${t.center.y}px` } : {}),
    };
 });
 
@@ -97,7 +97,13 @@ const bidSide = (s) => {
 
 // La nuvoletta sta verso il centro del tavolo: sopra il riquadro per chi è in basso, sotto per gli altri;
 // ai lati si allinea al bordo del riquadro che guarda il tavolo, così non esce dallo schermo
-const sayClass = (s) => [s.s > 0.3 ? 'up' : 'down', s.c > 0.6 ? 'to-left' : s.c < -0.6 ? 'to-right' : 'mid'];
+const sayClass = (s) => {
+   if (lanes.value) {
+      const { lane } = compact.value.seats[s.k];
+      return ['down', lane < 2 ? 'to-right' : lane > n.value - 3 ? 'to-left' : 'mid'];
+   }
+   return [s.s > 0.3 ? 'up' : 'down', s.c > 0.6 ? 'to-left' : s.c < -0.6 ? 'to-right' : 'mid'];
+};
 
 // Prima della prima mano le carte dell'estrazione stanno scoperte davanti ai giocatori, una alla volta
 const drawing = computed(() => props.view.phase === 'setup' && !!props.view.draw);
@@ -265,11 +271,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 </script>
 
 <template>
-   <div
-      ref="wrapEl"
-      class="table-wrap"
-      :class="{ compact: !!compact, 'compact-row': compact?.mode === 'row', 'no-cap': compact?.caption === false }"
-   >
+   <div ref="wrapEl" class="table-wrap" :class="{ compact: !!compact, lanes, 'no-cap': compact?.caption === false }">
       <div class="stage">
          <div ref="tableEl" class="table" :style="compactStyle" role="group" aria-label="Tavolo">
             <div class="felt"></div>
@@ -302,6 +304,17 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
             >
                <PlayingCard />
             </div>
+
+            <!-- Telefono in orizzontale: il posto della carta di chi non ha ancora giocato -->
+            <template v-if="lanes && ['playing', 'collecting'].includes(view.phase)">
+               <span
+                  v-for="s in seats.filter((x) => !hasPlayed(x.seat))"
+                  :key="'slot' + s.seat"
+                  class="spot"
+                  :style="seatStyle(s)"
+                  aria-hidden="true"
+               ></span>
+            </template>
 
             <!-- La carta giocata sta davanti a chi l'ha giocata -->
             <div
@@ -338,7 +351,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                :key="'seat' + s.seat"
                :ref="(el) => (seatEls[s.seat] = el)"
                class="seat"
-               :class="{ regather }"
+               :class="{ regather, 'roomy-chip': lanes && compact.seats[s.k].chip.w >= 100 }"
                :style="{ ...seatStyle(s), '--k': s.seat }"
             >
                <span
@@ -373,8 +386,9 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                         "
                      >
                         <template v-if="view.bids[s.seat] !== null"
-                           ><span class="st-w">prese </span><b>{{ takenText(s.seat) }}</b> · </template
-                        >{{ view.totals[s.seat] }} pt
+                           ><span class="st-w">prese </span><b>{{ takenText(s.seat) }}</b
+                           ><template v-if="!lanes"> · </template></template
+                        ><template v-if="!lanes || view.bids[s.seat] === null">{{ view.totals[s.seat] }} pt</template>
                      </span>
                      <span
                         v-if="isBot(s.seat)"
@@ -504,7 +518,7 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
       --cw: clamp(34px, 10.5cqw, 66px);
       --name-size: 0.95rem;
       --stat-size: 0.78rem;
-      --play-x: 31%; /* lontane dal centro: non devono coprire briscola e mazzo */
+      --play-x: 20%; /* tra il centro (briscola e mazzo) e i riquadri ai lati, senza finire sotto a nessuno dei due */
       --play-y: 29%;
    }
 
@@ -1075,8 +1089,8 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
 
 .compact .star {
    position: absolute;
-   top: -11px;
-   left: -9px;
+   top: -8px;
+   left: 2px; /* dentro il riquadro: i riquadri a sinistra toccano il bordo dello schermo */
    width: 20px;
    height: 20px;
    overflow: hidden;
@@ -1133,19 +1147,6 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    display: none;
 }
 
-.compact-row:not(.no-cap) .cap {
-   top: 50%;
-   left: auto;
-   right: calc(100% + 6px);
-   transform: translateY(-50%);
-}
-
-.compact-row:not(.no-cap) .pile-card + .pile-card .cap {
-   display: block;
-   right: auto;
-   left: calc(100% + 6px);
-}
-
 /* le prese sono già scritte nel riquadro (1/3): niente mazzetti, le carte raccolte volano verso il riquadro */
 .compact .pile {
    left: 50%;
@@ -1162,6 +1163,56 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    margin: -18px 0 0 -18px;
    font-size: 1.3rem;
    box-shadow: none;
+}
+
+/* ---------- Telefono in orizzontale: una colonna per giocatore, riquadro sopra e carta sotto ---------- */
+
+.lanes .felt {
+   --rail-w: 6px;
+   inset: 0;
+   border-radius: 16px;
+}
+
+.lanes .felt::after {
+   display: none;
+}
+
+.lanes .dealer {
+   right: -4px;
+}
+
+.spot {
+   position: absolute;
+   left: var(--card-x);
+   top: var(--card-y);
+   width: var(--cw);
+   height: calc(var(--cw) * 1.42);
+   transform: translate(-50%, -50%);
+   border-radius: calc(var(--cw) * 0.11);
+   border: 1.5px dashed rgba(255, 255, 255, 0.2);
+}
+
+/* la briscola è nella colonna a destra; qui resta solo nascosta, così girando il telefono non si scopre da capo */
+.lanes .center {
+   visibility: hidden;
+}
+
+/* colonna abbastanza larga: torna l'iniziale colorata accanto al nome */
+.lanes .roomy-chip .chip {
+   justify-content: flex-start;
+   gap: 5px;
+   padding: 2px 5px;
+   text-align: left;
+}
+
+.lanes .roomy-chip .txt {
+   align-items: flex-start;
+}
+
+.lanes .roomy-chip .ava {
+   display: grid;
+   width: 20px;
+   font-size: 0.7rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

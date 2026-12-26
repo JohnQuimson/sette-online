@@ -342,6 +342,21 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    0/2" sta nella riga "Dichiarate N su M", la striscia delle azioni è alta uguale in tutta la mano (il tavolo non salta), niente
    mazzetti delle prese, stella di chi ha preso sull'angolo del riquadro; in verticale le carte della mano hanno misura fissa e
    si sovrappongono quando sono tante. Tolto il suggerimento "Gira il telefono".
+   **Nomi solo dalla rubrica** (26/12, sostituisce tutto ciò che sopra dice di nomi scritti a mano, "Cambia nome" e profili
+   nell'ingresso): nessuno scrive o cambia il proprio nome. In "Chi sei?" ([JoinForm.vue](src/components/JoinForm.vue)) si tocca
+   un nome della rubrica (`/admin`); quelli già dentro sono grigi (`GET /parties/room/<CODICE>` → `{ names }`). "Non sono in
+   elenco" entra come **"Player N"** (chi guarda: "Spettatore N"). Lo decide comunque il server: `assignName` in
+   [shared/names.js](shared/names.js) (testato), mai due nomi uguali; chi ha già un posto tiene il suo nome. **Solo l'host dà i
+   nomi** (`C.RENAME { seat, name }`, anche il proprio, non ai bot; fino a fine partita, poi è già nello storico):
+   "Rinomina" in sala d'attesa, "Nomi dei giocatori" nell'ingranaggio ([RenameDialog.vue](src/components/RenameDialog.vue),
+   rubrica oppure un nome scritto). Il dispositivo ricorda il nome solo se è in rubrica, e l'ultima stanza (`sette-room`) per
+   rientrare senza ripassare da "Chi sei?". I profili con PIN non si usano più nell'app (il server ha ancora le API).
+   **Telefono in orizzontale rifatto** (26/12, tavola "PhoneLand" del canvas; `phoneLand` in `screen.js`): tavolo a colonne, una
+   per giocatore, riquadro sopra e carta sotto (`lanes` in `table-layout.js`; io in mezzo, il turno va da sinistra a destra,
+   i posti non si spostano mai). Mano in riga senza ventaglio. Colonna a destra: turno, tabellone, **classifica** (si apre lì
+   dentro, al posto di briscola e pulsanti; l'azione resta in fondo), ingranaggio (con "Informazioni"), briscola, dichiarate,
+   azione, chat e **Cresc. / Decr.** I punti stanno solo nella classifica. In verticale non cambia niente. Zoom disattivato su
+   telefoni e tablet (`index.html`, `main.js`, `theme.css`).
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

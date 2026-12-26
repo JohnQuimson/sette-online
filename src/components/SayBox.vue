@@ -7,7 +7,8 @@ import { quickWords, isOwner } from '@/lib/quickWords.js';
 // Due modi: `inline` (su PC, sempre aperta nella colonna a destra) oppure il fumetto in basso a sinistra del tavolo,
 // che apre il pannello e si richiude dopo l'invio (telefono e tablet in verticale).
 // Le parole sono uguali per tutti; "Modifica" (la finestra per cambiarle) c'è solo sul dispositivo del creatore.
-const props = defineProps({ inline: { type: Boolean, default: false } });
+// `docked`: telefono in orizzontale, il pulsante "Chat" sta in fondo alla colonna a destra e il pannello si apre sopra.
+const props = defineProps({ inline: { type: Boolean, default: false }, docked: { type: Boolean, default: false } });
 const emit = defineEmits(['say', 'edit']);
 
 const open = ref(false);
@@ -49,7 +50,7 @@ onBeforeUnmount(() => clearTimeout(waitTimer));
 </script>
 
 <template>
-   <div class="saybox" :class="{ inline }" @keydown="onKey">
+   <div class="saybox" :class="{ inline, docked }" @keydown="onKey">
       <form v-if="inline || open" :id="inline ? 'say-inline' : 'say-panel'" class="panel" @submit.prevent="send(text)">
          <div class="quick" role="group" aria-label="Parole pronte">
             <button v-for="q in quickWords" :key="q" type="button" class="q" :disabled="waiting" @click="send(q)">
@@ -123,6 +124,33 @@ onBeforeUnmount(() => clearTimeout(waitTimer));
    border: 0;
    background: none;
    box-shadow: none;
+}
+
+/* in fondo alla colonna a destra (telefono in orizzontale) */
+.saybox.docked {
+   position: static;
+   flex: 1;
+}
+
+.saybox.docked .toggle {
+   width: 100%;
+   height: 36px;
+   border-radius: 11px;
+}
+
+.saybox.docked .toggle svg {
+   width: 18px;
+   height: 18px;
+}
+
+.saybox.docked .panel {
+   position: fixed;
+   right: calc(8px + env(safe-area-inset-right));
+   bottom: calc(50px + env(safe-area-inset-bottom));
+   z-index: 1500;
+   width: min(420px, 60vw);
+   max-height: calc(100dvh - 60px);
+   overflow-y: auto;
 }
 
 .q.edit {

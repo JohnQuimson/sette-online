@@ -11,11 +11,13 @@ import MoneySettings from '@/components/MoneySettings.vue';
 import { seatColor, initialOf } from '@/lib/seats.js';
 import JoinForm from '@/components/JoinForm.vue';
 import { connectRoom } from '@/lib/room.js';
-import { getSavedName, saveName, isProfile, logout, adoptIdentity } from '@/lib/identity.js';
+import { getSavedName, saveName, getLastRoom, saveLastRoom, adoptIdentity } from '@/lib/identity.js';
+import { rosterName } from '@shared/names.js';
+import RenameDialog from '@/components/RenameDialog.vue';
 import LinkDeviceDialog from '@/components/LinkDeviceDialog.vue';
 import QuickWordsDialog from '@/components/QuickWordsDialog.vue';
 import { isOwner } from '@/lib/quickWords.js';
-import { refreshSite } from '@/lib/site.js';
+import { refreshSite, roster } from '@/lib/site.js';
 
 refreshSite(); // parole della chat, rubrica e aspetto li decide il creatore: si rileggono a ogni ingresso nella stanza
 import HistoryList from '@/components/HistoryList.vue';
@@ -34,7 +36,6 @@ const linkOpen = ref(false); // finestra "Gioca da un altro dispositivo" (dà il
 const linkInfo = ref(null); // { code, expiresAt } appena arrivato dal server
 const wordsOpen = ref(false); // finestra "Parole della chat"
 
-const nameInput = ref(getSavedName());
 const joined = ref(false);
 const status = ref('idle'); // idle | connecting | open | closed
 const mySeat = ref(null);
@@ -56,11 +57,8 @@ let toastTimer = null;
 const kicked = ref(false); // l'host ti ha fatto uscire dalla stanza (puoi rientrare)
 const notFound = ref(false); // la stanza non esiste (si crea solo con il PIN del creatore)
 const confirmKick = ref(null); // posto del giocatore che l'host sta per espellere (sala d'attesa)
-const profileName = isProfile() ? getSavedName() : '';
-const myName = ref(''); // il nome con cui sono in questa stanza (cambia se lo cambio in sala d'attesa)
-const renaming = ref(false);
-const newName = ref('');
-const renameField = ref(null);
+const myName = ref(''); // il nome toccato in "Chi sei?" ('' se non sono in elenco); poi quello che mi dà il server
+const renameOpen = ref(null); // l'host dà i nomi: null chiuso, -1 prima si sceglie chi, altrimenti il posto
 
 let socket = null;
 
@@ -106,9 +104,15 @@ function handleMessage(msg) {
    if (msg.type === S.WELCOME) {
       mySeat.value = msg.seat;
       spectator.value = !!msg.spectator;
+      saveLastRoom(props.code, spectator.value);
       error.value = null;
    } else if (msg.type === S.LOBBY) {
       players.value = msg.players;
+      // il nome lo decide il server (o l'host): se è un nome della rubrica, la prossima volta si entra con quello
+      if (me.value && me.value.name !== myName.value) {
+         myName.value = me.value.name;
+         if (rosterName(myName.value, roster.value)) saveName(myName.value);
+      }
       spectators.value = msg.spectators ?? [];
       turnSeconds.value = msg.turnSeconds ?? 0;
       const money = { stake: msg.stake ?? 0, paidPlaces: msg.paidPlaces ?? 1 };
@@ -201,9 +205,8 @@ const playCard = (card) => send({ type: C.PLAY, card: { suit: card.suit, value: 
 
 // `opts.spectator`: entra a guardare (di base lo decide il link: ?guarda=1)
 function join(chosen, opts = {}) {
-   const name = cleanName(chosen);
-   if (!name) return;
-   saveName(name);
+   const name = cleanName(chosen); // '' se non si è in elenco: il server dà "Player N"
+   if (name) saveName(name);
    joined.value = true;
    connect(name, opts.spectator ?? wantsSpectate.value);
 }
@@ -231,7 +234,7 @@ function useLink(code) {
    linkError.value = '';
    joined.value = true;
    game.value = null;
-   connect(cleanName(getSavedName()) || 'Giocatore', false);
+   connect(cleanName(getSavedName()), false);
 }
 
 // "Gioca da un altro dispositivo": il server dà un codice valido 10 minuti
@@ -245,24 +248,10 @@ const newLinkCode = () => {
    send({ type: C.LINK_CODE });
 };
 
-// Cambiare nome: solo in sala d'attesa (il server rifiuta a partita iniziata)
-async function startRename() {
-   newName.value = myName.value;
-   renaming.value = true;
-   await nextTick();
-   // il campo sta nella riga del proprio posto (dentro un v-for, quindi Vue dà una lista)
-   const field = Array.isArray(renameField.value) ? renameField.value[0] : renameField.value;
-   field?.select();
-}
-function confirmRename() {
-   const name = cleanName(newName.value);
-   if (!name) return;
-   renaming.value = false;
-   if (name === myName.value) return;
-   myName.value = name;
-   saveName(name); // il prossimo ingresso da questo dispositivo usa il nome nuovo
-   send({ type: C.RENAME, name });
-   flash('Nome cambiato');
+// L'host dà il nome a un giocatore (il server controlla e avvisa tutti)
+function renamePlayer({ seat, name }) {
+   renameOpen.value = null;
+   send({ type: C.RENAME, seat, name });
 }
 
 // Fatto uscire dall'host: si può rientrare (di nuovo come giocatore, o a guardare se era così)
@@ -315,9 +304,13 @@ async function copySpectatorLink() {
    }
 }
 
-// Con un codice da un altro dispositivo si entra subito con quello; se il nome c'è già (stesso dispositivo), pure
+// Con un codice da un altro dispositivo si entra subito con quello. Si entra subito anche riaprendo la stanza in cui si
+// era già, o se il nome salvato qui è nella rubrica. Tutti gli altri passano da "Chi sei?".
+const lastRoom = getLastRoom();
 if (pendingLink.value) useLink(pendingLink.value);
-else if (cleanName(nameInput.value)) join(nameInput.value);
+else if (lastRoom?.code === props.code) {
+   join(getSavedName(), { spectator: wantsSpectate.value || lastRoom.spectator });
+} else if (rosterName(getSavedName(), roster.value)) join(getSavedName());
 
 // Invita amici: copia il link e basta (niente finestra di condivisione)
 async function share() {
@@ -343,13 +336,6 @@ function onHistoryKey(e) {
    if (e.key === 'Escape' && historyOpen.value) historyOpen.value = false;
 }
 window.addEventListener('keydown', onHistoryKey);
-
-// Esce dal profilo: il dispositivo torna a chiedere chi sei
-function leaveProfile() {
-   socket?.close();
-   logout();
-   location.reload();
-}
 
 onBeforeUnmount(() => {
    window.removeEventListener('keydown', onHistoryKey);
@@ -424,10 +410,6 @@ onBeforeUnmount(() => {
                </button>
             </div>
          </div>
-         <p v-if="joined && profileName" class="profile-line muted">
-            Profilo: <b>{{ profileName }}</b> ·
-            <button type="button" class="link" @click="leaveProfile">Esci</button>
-         </p>
          <!-- Solo chi ha creato la stanza invita gli amici -->
          <div v-if="joined && isHost && !game" class="invites">
             <button type="button" class="btn invite-btn" @click="share">
@@ -446,10 +428,10 @@ onBeforeUnmount(() => {
          </div>
       </header>
 
-      <!-- Come entri: ospite o con un profilo (solo la prima volta su questo dispositivo) -->
+      <!-- "Chi sei?": si tocca il proprio nome (solo la prima volta su questo dispositivo) -->
       <JoinForm
          v-if="!joined"
-         :initial-name="nameInput"
+         :room="code"
          :spectate-only="wantsSpectate"
          :initial-code="route.query.codice && isLinkCode(route.query.codice) ? route.query.codice : ''"
          :link-error="linkError"
@@ -513,6 +495,7 @@ onBeforeUnmount(() => {
             :can-edit-words="isOwner"
             @words="wordsOpen = true"
             @link-device="openLinkDevice"
+            @names="renameOpen = -1"
          />
 
          <div v-else class="lobby">
@@ -542,7 +525,6 @@ onBeforeUnmount(() => {
                         :class="{
                            me: p.seat === mySeat,
                            ready: p.ready || p.bot,
-                           renaming: p.seat === mySeat && renaming,
                         }"
                         :style="slotStyle(i)"
                      >
@@ -550,59 +532,46 @@ onBeforeUnmount(() => {
                            >{{ initialOf(p.name) }}<span class="dot" :class="{ on: p.online }"></span
                         ></span>
                         <span class="who">
-                           <!-- Il proprio nome si cambia qui, finché si aspetta; a partita iniziata no -->
-                           <form
-                              v-if="p.seat === mySeat && renaming"
-                              class="rename-form"
-                              @submit.prevent="confirmRename"
-                           >
-                              <label for="new-name" class="sr-only">Il tuo nome</label>
-                              <input
-                                 id="new-name"
-                                 ref="renameField"
-                                 v-model="newName"
-                                 class="input"
-                                 maxlength="20"
-                                 autocomplete="off"
-                                 placeholder="Il tuo nome"
-                              />
-                              <button type="submit" class="btn" :disabled="!newName.trim()">Salva</button>
-                              <button type="button" class="link" @click="renaming = false">Annulla</button>
-                           </form>
-                           <span v-else class="name-row">
+                           <span class="name-row">
                               <span class="seat-name">{{ p.name }}</span>
-                              <button v-if="p.seat === mySeat" type="button" class="link small" @click="startRename">
-                                 Cambia nome
-                              </button>
                            </span>
                            <span class="role">{{ roleText(p) }}</span>
                         </span>
                         <span v-if="p.ready && !p.bot" class="pill ready">Pronto</span>
                         <span v-else-if="!p.bot" class="pill wait">Non pronto</span>
 
-                        <!-- intorno al tavolo "Cambia nome" sta qui, sotto il nome (in elenco è accanto al nome) -->
-                        <button
-                           v-if="p.seat === mySeat && !renaming"
-                           type="button"
-                           class="link kick rename-mini"
-                           @click="startRename"
-                        >
-                           Cambia nome
-                        </button>
-                        <!-- Un bot si toglie con un tocco (si può sempre rimettere) -->
-                        <button v-if="isHost && p.addedBot" type="button" class="link kick" @click="kickPlayer(p.seat)">
-                           Togli<span class="sr-only"> {{ p.name }}</span>
-                        </button>
-                        <!-- Solo l'host può espellere: prima si chiede conferma -->
-                        <template v-else-if="isHost && !p.host">
-                           <span v-if="confirmKick === p.seat" class="kick-confirm">
-                              <button type="button" class="link danger" @click="kickPlayer(p.seat)">Sì, espelli</button>
-                              <button type="button" class="link" @click="confirmKick = null">No</button>
-                           </span>
-                           <button v-else type="button" class="link kick" @click="confirmKick = p.seat">
-                              Espelli<span class="sr-only"> {{ p.name }}</span>
+                        <span v-if="isHost" class="acts">
+                           <!-- I nomi li dà solo l'host (anche il proprio) -->
+                           <button
+                              v-if="isHost && !p.addedBot && confirmKick !== p.seat"
+                              type="button"
+                              class="link kick"
+                              @click="renameOpen = p.seat"
+                           >
+                              Rinomina<span class="sr-only"> {{ p.name }}</span>
                            </button>
-                        </template>
+                           <!-- Un bot si toglie con un tocco (si può sempre rimettere) -->
+                           <button
+                              v-if="isHost && p.addedBot"
+                              type="button"
+                              class="link kick"
+                              @click="kickPlayer(p.seat)"
+                           >
+                              Togli<span class="sr-only"> {{ p.name }}</span>
+                           </button>
+                           <!-- Solo l'host può espellere: prima si chiede conferma -->
+                           <template v-else-if="isHost && !p.host">
+                              <span v-if="confirmKick === p.seat" class="kick-confirm">
+                                 <button type="button" class="link danger" @click="kickPlayer(p.seat)">
+                                    Sì, espelli
+                                 </button>
+                                 <button type="button" class="link" @click="confirmKick = null">No</button>
+                              </span>
+                              <button v-else type="button" class="link kick" @click="confirmKick = p.seat">
+                                 Espelli<span class="sr-only"> {{ p.name }}</span>
+                              </button>
+                           </template>
+                        </span>
                      </li>
                      <li
                         v-for="n in emptySeats"
@@ -649,21 +618,6 @@ onBeforeUnmount(() => {
                      <button v-if="players.length < MAX_PLAYERS" type="button" class="link" @click="becomePlayer">
                         Voglio giocare
                      </button>
-                     <form v-if="renaming" class="rename-form" @submit.prevent="confirmRename">
-                        <label for="new-name-s" class="sr-only">Il tuo nome</label>
-                        <input
-                           id="new-name-s"
-                           ref="renameField"
-                           v-model="newName"
-                           class="input"
-                           maxlength="20"
-                           autocomplete="off"
-                           placeholder="Il tuo nome"
-                        />
-                        <button type="submit" class="btn" :disabled="!newName.trim()">Salva</button>
-                        <button type="button" class="link" @click="renaming = false">Annulla</button>
-                     </form>
-                     <button v-else type="button" class="link" @click="startRename">Cambia nome</button>
                   </div>
                </template>
 
@@ -793,6 +747,16 @@ onBeforeUnmount(() => {
          :info="linkInfo"
          @renew="newLinkCode"
          @close="linkOpen = false"
+      />
+
+      <!-- L'host dà il nome ai giocatori -->
+      <RenameDialog
+         v-if="renameOpen !== null && isHost"
+         :players="players"
+         :seat="renameOpen"
+         :taken="spectators.map((s) => s.name)"
+         @rename="renamePlayer"
+         @close="renameOpen = null"
       />
 
       <!-- Storico delle partite, dentro la stanza -->
@@ -995,6 +959,13 @@ onBeforeUnmount(() => {
    gap: 0;
 }
 
+/* telefono in orizzontale: ogni pixel serve al tavolo */
+@media (orientation: landscape) and (max-height: 540px) {
+   .room.wide {
+      padding: 6px 8px;
+   }
+}
+
 /* sala d'attesa: più larga, giocatori a sinistra e impostazioni a destra */
 .room.roomy {
    max-width: 1160px;
@@ -1032,19 +1003,6 @@ onBeforeUnmount(() => {
    display: flex;
    flex-direction: column;
    gap: 16px;
-}
-
-.rename-form {
-   display: flex;
-   flex-wrap: wrap;
-   align-items: center;
-   gap: 8px 12px;
-}
-
-.rename-form .input {
-   flex: 1;
-   min-width: 140px;
-   min-height: 44px;
 }
 
 .spectator-links {
@@ -1117,17 +1075,23 @@ onBeforeUnmount(() => {
    font-size: 0.85rem;
 }
 
+/* sul posto, solo per l'host: Rinomina, Espelli / Togli */
+.acts {
+   display: flex;
+   gap: 14px;
+   margin-left: auto;
+}
+
+.acts .kick,
+.acts .kick-confirm {
+   margin-left: 0;
+}
+
 .kick-confirm {
    margin-left: auto;
    display: flex;
    gap: 14px;
    font-size: 0.9rem;
-}
-
-.profile-line {
-   margin: 0;
-   font-size: 0.85rem;
-   text-align: right;
 }
 
 .kicked {
@@ -1286,12 +1250,6 @@ onBeforeUnmount(() => {
    text-transform: uppercase;
 }
 
-.name-form {
-   display: flex;
-   flex-direction: column;
-   gap: 16px;
-}
-
 .alert {
    margin: 0;
    padding: 12px 16px;
@@ -1414,10 +1372,6 @@ onBeforeUnmount(() => {
    gap: 2px 10px;
 }
 
-.name-row .link {
-   padding: 2px 0;
-}
-
 .seat-name {
    min-width: 0;
    font-size: 1.05rem;
@@ -1465,8 +1419,7 @@ onBeforeUnmount(() => {
    border: 2px solid var(--c-success-line);
 }
 
-.ring-felt,
-.rename-mini {
+.ring-felt {
    display: none;
 }
 
@@ -1479,7 +1432,7 @@ onBeforeUnmount(() => {
    .ring {
       position: relative;
       height: clamp(460px, 56vh, 580px);
-      margin-top: 8px;
+      margin: 8px 0 18px;
    }
 
    .ring-felt {
@@ -1540,11 +1493,6 @@ onBeforeUnmount(() => {
       background: var(--c-bg);
    }
 
-   .ring .seat.renaming {
-      z-index: 3;
-      width: 290px;
-   }
-
    .ring .seat .ava {
       width: 38px;
       height: 38px;
@@ -1573,6 +1521,7 @@ onBeforeUnmount(() => {
 
    .ring .seat .ava {
       grid-row: 1 / 3;
+      align-self: start;
    }
 
    .ring .seat .who {
@@ -1592,10 +1541,14 @@ onBeforeUnmount(() => {
       min-width: 0;
    }
 
+   .ring .seat .acts {
+      grid-column: 2 / -1;
+      grid-row: 3;
+      margin-left: 0;
+   }
+
    .ring .seat .kick,
    .ring .seat .kick-confirm {
-      grid-column: 3;
-      grid-row: 2;
       font-size: 0.8rem;
    }
 
@@ -1609,18 +1562,6 @@ onBeforeUnmount(() => {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-   }
-
-   .ring .seat.renaming {
-      grid-template-columns: 38px minmax(0, 1fr);
-   }
-
-   .ring .seat .name-row .link {
-      display: none;
-   }
-
-   .ring .seat .rename-mini {
-      display: inline;
    }
 }
 
