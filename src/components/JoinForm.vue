@@ -22,11 +22,18 @@ const error = ref('');
 const watching = ref(false); // "Voglio solo guardare": il prossimo tocco entra a guardare
 const looking = computed(() => props.spectateOnly || watching.value);
 
-const inside = ref([]); // nomi già nella stanza: non si possono toccare
+const inside = ref([]); // nomi già nella stanza: non si possono toccare…
+const started = ref(false); // …tranne a partita iniziata: è qualcuno che torna (e aspetta un posto)
+const away = ref([]); // a partita iniziata, i nomi di chi è scollegato
+const blocked = (n) => isTaken(n, inside.value) && !started.value;
 onMounted(async () => {
    try {
       const res = await fetch(`/parties/room/${props.room}`);
-      if (res.ok) inside.value = (await res.json()).names ?? [];
+      if (!res.ok) return;
+      const data = await res.json();
+      inside.value = data.names ?? [];
+      away.value = data.away ?? [];
+      started.value = data.started === true;
    } catch {
       // senza risposta restano tutti liberi: il server controlla comunque
    }
@@ -73,13 +80,16 @@ function submitCode() {
             :key="n"
             type="button"
             class="name-tile"
-            :disabled="isTaken(n, inside)"
+            :disabled="blocked(n)"
             @click="enter(n)"
          >
             <span class="tile-ava" :style="{ background: seatColor(i) }" aria-hidden="true">{{
                n[0].toUpperCase()
             }}</span>
-            <span class="tile-name">{{ n }}<span v-if="isTaken(n, inside)" class="tile-in">già dentro</span></span>
+            <span class="tile-name"
+               >{{ n }}<span v-if="isTaken(n, away)" class="tile-in">scollegato</span
+               ><span v-else-if="isTaken(n, inside)" class="tile-in">già dentro</span></span
+            >
          </button>
       </div>
       <button type="button" class="btn btn-lg" @click="enter('')">

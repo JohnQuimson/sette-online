@@ -12,7 +12,9 @@ export const S = {
    WELCOME: 'welcome', // { seat, spectator } — il tuo posto al tavolo (seat null se stai solo guardando)
    // players[].bot: gioca il computer; addedBot: è un bot aggiunto dall'host (altrimenti è un giocatore espulso)
    // players[].ready: ha toccato "Pronto" in sala d'attesa (i bot sono sempre pronti); stake: quota a testa in euro (0 = non a soldi); paidPlaces: 1 vince solo il primo, 2 anche il secondo
-   LOBBY: 'lobby', // { players: [{ seat, name, online, host, bot, addedBot, ready }], spectators: [{ id, name, cards }], phase, turnSeconds, stake, paidPlaces }
+   LOBBY: 'lobby', // { players: [{ seat, name, online, vacant, host, bot, addedBot, ready }], spectators: [{ id, name, cards }], waiting: [{ id, name }], gatekeeper, phase, turnSeconds, stake, paidPlaces }
+   // players[].vacant: il posto si può dare a chi aspetta (vedi waiting.js); gatekeeper: il posto di chi decide
+   WAITING: 'waiting', // {} — partita già iniziata e dispositivo sconosciuto: si aspetta che ti facciano sedere
    GAME: 'game', // { view, timer } — la partita vista dal tuo posto (viewFor in game.js) e lo stato del timer
    CANCELLED: 'cancelled', // { by } — l'host ha annullato la partita: si torna alla sala d'attesa
    SEATS_SHUFFLED: 'seats_shuffled', // { by } — al tavolo l'host ha rimescolato i posti (arriva dopo i nuovi welcome/lobby/game)
@@ -42,13 +44,13 @@ export const C = {
    ADD_BOT: 'add_bot', // {} — solo l'host, in sala d'attesa: aggiunge un giocatore bot (si toglie con KICK)
    RENAME: 'rename', // { seat, name } — solo l'host: dà il nome a un giocatore (anche a se stesso), finché la partita non è finita
    LINK_CODE: 'link_code', // {} — un giocatore chiede un codice per continuare la partita da un altro dispositivo
+   ADMIT: 'admit', // { waiting: id, seat, force? } — fa sedere chi aspetta al posto di un giocatore (seat null: lo manda via); force: anche se risulta collegato
    SAY: 'say', // { text } — un giocatore al tavolo scrive una nuvoletta accanto al suo nome (max MAX_SAY_LENGTH caratteri)
    SHOW_CARDS: 'show_cards', // { spectator: id, on: boolean } — solo l'host: uno spettatore vede (o smette di vedere) le mani di tutti
 };
 
 export const ERRORS = {
    ROOM_FULL: 'room_full',
-   GAME_STARTED: 'game_started',
    BAD_REQUEST: 'bad_request',
    NOT_FOUND: 'not_found', // la stanza non esiste (si crea solo con il PIN del creatore)
    NOT_ALLOWED: 'not_allowed', // azione non permessa (fuori turno, carta non valida, …)
@@ -118,6 +120,17 @@ export function tidyWords(list) {
 
 /** Quanti spettatori al massimo in una stanza. */
 export const MAX_SPECTATORS = 20;
+
+/** Quanti in attesa di un posto, al massimo, a partita iniziata. */
+export const MAX_WAITING = 10;
+
+// Presenza: l'app manda PING ogni tanto e il server risponde PONG senza nemmeno svegliarsi. Chi ha smesso di mandarlo
+// (rete caduta di colpo, telefono spento) dopo PRESENCE_STALE_MS è scollegato. Più di un minuto perché i browser
+// rallentano a un giro al minuto le schede in secondo piano.
+export const PING = 'ping';
+export const PONG = 'pong';
+export const PING_EVERY_MS = 15 * 1000;
+export const PRESENCE_STALE_MS = 75 * 1000;
 
 export function cleanName(name) {
    return String(name ?? '')

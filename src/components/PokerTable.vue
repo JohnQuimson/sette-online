@@ -377,7 +377,9 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
                         ><span v-if="lastWinner === s.seat" class="star" title="Ha preso l'ultima presa">★ </span
                         >{{ nameOf(s.seat) }}</span
                      >
+                     <span v-if="!isOnline(s.seat)" class="st off">offline</span>
                      <span
+                        v-else
                         class="st"
                         :title="
                            view.bids[s.seat] === null
@@ -781,8 +783,14 @@ onBeforeUnmount(() => timers.forEach(clearTimeout));
    border-color: var(--c-line-strong);
 }
 
-.chip.offline {
-   opacity: 0.6;
+.chip.offline .nm,
+.chip.offline .ava {
+   opacity: 0.5;
+}
+
+.chip .st.off {
+   color: var(--c-danger);
+   font-weight: 700;
 }
 
 .chip.turn {

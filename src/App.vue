@@ -1,6 +1,7 @@
 <script setup>
 import { MAINTENANCE } from '@shared/maintenance.js';
 import Maintenance from '@/views/Maintenance.vue';
+import UpdateNotice from '@/components/UpdateNotice.vue';
 </script>
 
 <template>
@@ -8,6 +9,7 @@ import Maintenance from '@/views/Maintenance.vue';
       <!-- in manutenzione (shared/maintenance.js) qualsiasi indirizzo mostra solo l'avviso -->
       <Maintenance v-if="MAINTENANCE" />
       <router-view v-else />
+      <UpdateNotice />
    </div>
 </template>
 

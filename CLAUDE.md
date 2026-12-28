@@ -330,8 +330,8 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    (panno, bordo, dorso e motivo righe/quadri/tinta, fronte, numeri moderni/classici, colore del "tocca a te", con anteprima),
    **Amici** (rubrica: aggiungi, rinomina, togli) e **Parole della chat**. Tutto nel Durable Object `Gate` (`getSite`/`setSite`),
    `GET /api/site` lo dà a tutti all'avvio ([src/lib/site.js](src/lib/site.js) mette l'aspetto come variabili CSS; copia in
-   `sette-site-cache`); pulizia con `tidyRoster`/`cleanLook` in `protocol.js` (testate). Link "Admin" in fondo alla Home e
-   nell'ingranaggio (in un'altra scheda) solo sul dispositivo del creatore. **"Chi sei?"**: se c'è la rubrica, all'ingresso si
+   `sette-site-cache`); pulizia con `tidyRoster`/`cleanLook` in `protocol.js` (testate). Link "Admin" nell'ingranaggio
+   (in un'altra scheda) solo sul dispositivo del creatore; nella Home non c'è più (28/12): si va su `/admin`. **"Chi sei?"**: se c'è la rubrica, all'ingresso si
    tocca il proprio nome (ci si fida: nessun controllo, come da scelta di John); "Non sei in elenco? Scrivi il tuo nome" e
    "Voglio solo guardare" restano.
    **Tavolo da telefono rifatto** (26/12, dagli screenshot di John su iPhone): con le percentuali i riquadri coprivano le carte
@@ -357,6 +357,25 @@ App Vue (src/)  ⇄  WebSocket /parties/room/<CODICE>  ⇄  Worker Cloudflare (s
    dentro, al posto di briscola e pulsanti; l'azione resta in fondo), ingranaggio (con "Informazioni"), briscola, dichiarate,
    azione, chat e **Cresc. / Decr.** I punti stanno solo nella classifica. In verticale non cambia niente. Zoom disattivato su
    telefoni e tablet (`index.html`, `main.js`, `theme.css`).
+   **Avviso "Nuova versione disponibile"** (28/12): ogni build ha un numero (`__BUILD__` in [vite.config.js](vite.config.js)),
+   scritto anche in `/version.json`, che il service worker non salva. [src/lib/update.js](src/lib/update.js) li confronta
+   all'avvio, ogni 5 minuti e quando si torna sulla pagina; se sono diversi compare in alto
+   [UpdateNotice.vue](src/components/UpdateNotice.vue) con "Aggiorna" (scarica la versione nuova e ricarica; posto e nome
+   restano). Chiuso con ✕, resta "Aggiorna il sito" nell'ingranaggio. Mai ricaricare da soli: si può essere a metà partita.
+   Ogni deploy conta come versione nuova. In `npm run dev` non c'è.
+   **Lista d'attesa e giocatori offline** (28/12): chi arriva a partita iniziata da un dispositivo sconosciuto (ha perso il
+   token: navigazione privata, link aperto dentro WhatsApp…) non viene più respinto: aspetta (`S.WAITING`, `lobby.waiting`,
+   non riceve la partita) e chi ha creato la stanza lo fa sedere (`C.ADMIT { waiting, seat }`,
+   [WaitingDialog.vue](src/components/WaitingDialog.vue): avviso in alto "Sara aspetta di rientrare" e voce nell'ingranaggio)
+   al posto di un giocatore offline o espulso (`players[].vacant`) con un tocco, o anche di uno che **risulta online** (a volte
+   resta appeso) dopo una conferma (`force: true`; chi c'era viene scollegato e, se è vivo, va in attesa). Mai il proprio
+   posto né quello di un bot aggiunto (`canGive`). Il posto passa al token
+   nuovo: nome, carte e punti restano; se il dispositivo di prima ricompare va lui in attesa. Se è offline l'host, decide il
+   primo giocatore collegato (`lobby.gatekeeper`). Regole in [shared/waiting.js](shared/waiting.js) (testate). In "Chi sei?", a
+   partita iniziata, si possono toccare anche i nomi già dentro. Uno spettatore ha "Rientra a giocare" nell'ingranaggio. **Presenza**: l'app manda
+   `ping` ogni 15 s ([src/lib/room.js](src/lib/room.js)) e il Durable Object risponde da solo senza svegliarsi
+   (`setWebSocketAutoResponse`); dopo 75 s di silenzio il server chiude la connessione (`sweep`, ogni 30 s) e il giocatore
+   risulta "offline" sul riquadro. Senza `pong` in 8 s l'app si ricollega da sola.
 4. **Fase 3 · Partita completa** (prossima) — collaudo delle 14 mani dall'interfaccia, riconnessione a metà mano
    (il server rimanda la vista al rientro: da verificare sul telefono), stanza che si chiude o si azzera a fine partita,
    prova con gli amici. Prima di dare il link: gestire le stanze salvate con un formato vecchio (versione nello stato).

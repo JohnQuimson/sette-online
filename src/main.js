@@ -11,8 +11,10 @@ import './theme.css';
 import App from './App.vue';
 import router from './router.js';
 import { refreshSite } from './lib/site.js';
+import { watchUpdates } from './lib/update.js';
 
 refreshSite(); // aspetto e rubrica scelti dal creatore
+watchUpdates(); // avvisa se c'è una versione nuova del sito
 
 // Niente zoom su telefono e tablet. Chrome rispetta user-scalable=no (index.html); Safari su iPhone/iPad lo ignora,
 // quindi qui si fermano il pizzico (gesture*) e lo zoom a due dita. Il doppio tocco lo ferma touch-action in theme.css.

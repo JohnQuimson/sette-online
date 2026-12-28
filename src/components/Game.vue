@@ -4,6 +4,7 @@ import { HANDS, VALUES, getCardsToRemove } from '@shared/cards.js';
 import { bidOrder, ranking } from '@shared/rules.js';
 import { drawSteps } from '@shared/game.js';
 import { sound } from '@/lib/sound.js';
+import { updateReady, updating, applyUpdate } from '@/lib/update.js';
 import PokerTable from './PokerTable.vue';
 import Hand from './Hand.vue';
 import { cardSize, actionsSide } from '@/lib/prefs.js';
@@ -39,6 +40,7 @@ const props = defineProps({
    paidPlaces: { type: Number, default: 1 }, // partita a soldi: 1 = vince solo il primo, 2 = anche il secondo
    canEditWords: { type: Boolean, default: false }, // solo il creatore cambia le parole della chat
    seatShuffleKey: { type: Number, default: 0 }, // cresce quando l'host rimescola i posti
+   waiting: { type: Number, default: 0 }, // quanti aspettano un posto (solo per chi può farli sedere)
    bubbles: { type: Object, default: () => ({}) }, // nuvolette al tavolo: { [posto]: { text, key } }
 });
 const emit = defineEmits([
@@ -62,6 +64,8 @@ const emit = defineEmits([
    'stake',
    'paid-places',
    'names',
+   'waiting',
+   'play-instead',
 ]);
 
 // Tempi delle animazioni (ms)
@@ -773,6 +777,66 @@ onBeforeUnmount(() => {
                <template v-if="menuOpen">
                   <div class="menu-backdrop" @click="menuOpen = false"></div>
                   <div class="menu" role="menu" aria-label="Impostazioni">
+                     <!-- resta qui anche dopo aver chiuso l'avviso in alto -->
+                     <button
+                        v-if="updateReady"
+                        type="button"
+                        role="menuitem"
+                        class="menu-item"
+                        :disabled="updating"
+                        @click="applyUpdate"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <path
+                              d="M19.5 12a7.5 7.5 0 11-2.2-5.3M19.5 3.5v4h-4"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                           />
+                        </svg>
+                        <span>{{ updating ? 'Aggiorno…' : 'Aggiorna il sito' }}</span>
+                     </button>
+                     <button
+                        v-if="waiting"
+                        type="button"
+                        role="menuitem"
+                        class="menu-item"
+                        @click="pick(() => emit('waiting'))"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <circle cx="10" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="2" />
+                           <path
+                              d="M3.5 20a6.5 6.5 0 0113 0M19 8v6M16 11h6"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                           />
+                        </svg>
+                        <span>In attesa di un posto ({{ waiting }})</span>
+                     </button>
+                     <!-- chi giocava ed è finito a guardare: si mette in attesa di un posto -->
+                     <button
+                        v-if="spectating && !finished"
+                        type="button"
+                        role="menuitem"
+                        class="menu-item"
+                        @click="pick(() => emit('play-instead'))"
+                     >
+                        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                           <path
+                              d="M10 7l5 5-5 5M15 12H3M13 4h5a2 2 0 012 2v12a2 2 0 01-2 2h-5"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                           />
+                        </svg>
+                        <span>Rientra a giocare</span>
+                     </button>
                      <button type="button" role="menuitem" class="menu-item" @click="toggleSound">
                         <svg v-if="soundOn" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
                            <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" />

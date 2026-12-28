@@ -3,13 +3,25 @@ import vue from '@vitejs/plugin-vue';
 import { VitePWA } from 'vite-plugin-pwa';
 import { fileURLToPath, URL } from 'node:url';
 
+// Il numero di questa build: dentro l'app e in /version.json. Se non coincidono c'è una versione nuova (src/lib/update.js)
+const BUILD = new Date().toISOString();
+const versionFile = {
+   name: 'sette-version',
+   apply: 'build',
+   generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD }) });
+   },
+};
+
 export default defineConfig({
+   define: { __BUILD__: JSON.stringify(BUILD) },
    plugins: [
       vue(),
+      versionFile,
       // PWA: si installa sulla schermata Home e si apre come un'app. Il service worker salva solo l'app
       // (html, js, css, font, icone); stanze, profili e storico passano sempre dalla rete.
       VitePWA({
-         registerType: 'autoUpdate', // a ogni pubblicazione la versione nuova si installa da sola
+         registerType: 'autoUpdate', // la versione nuova si scarica da sola; per vederla si tocca "Aggiorna"
          includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'],
          manifest: {
             name: 'Sette online',
@@ -28,6 +40,7 @@ export default defineConfig({
             ],
          },
          workbox: {
+            // version.json resta fuori: va sempre letto dalla rete
             globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
             // le pagine dell'app (es. /r/K7QX) si aprono anche dalla copia salvata...
             navigateFallback: '/index.html',

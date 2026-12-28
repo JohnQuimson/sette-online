@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, nextTick, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import { sound } from '@/lib/sound.js';
 import { useRoute, useRouter } from 'vue-router';
 import { MIN_PLAYERS, MAX_PLAYERS } from '@shared/cards.js';
@@ -14,6 +14,7 @@ import { connectRoom } from '@/lib/room.js';
 import { getSavedName, saveName, getLastRoom, saveLastRoom, adoptIdentity } from '@/lib/identity.js';
 import { rosterName } from '@shared/names.js';
 import RenameDialog from '@/components/RenameDialog.vue';
+import WaitingDialog from '@/components/WaitingDialog.vue';
 import LinkDeviceDialog from '@/components/LinkDeviceDialog.vue';
 import QuickWordsDialog from '@/components/QuickWordsDialog.vue';
 import { isOwner } from '@/lib/quickWords.js';
@@ -41,6 +42,11 @@ const status = ref('idle'); // idle | connecting | open | closed
 const mySeat = ref(null);
 const spectator = ref(false); // sto solo guardando (nessun posto, nessuna carta)
 const spectators = ref([]); // chi sta guardando: [{ id, name, cards }] (cards: vede le mani di tutti)
+const waiting = ref(false); // partita già iniziata e dispositivo sconosciuto: aspetto che mi facciano sedere
+const waiters = ref([]); // chi aspetta un posto: [{ id, name }]
+const gatekeeper = ref(null); // il posto di chi li fa sedere (chi ha creato la stanza, se è collegato)
+const waitingOpen = ref(false); // finestra "In attesa di un posto"
+const waitingSeen = ref([]); // id per cui l'avviso è stato chiuso (resta la voce nell'ingranaggio)
 const players = ref([]);
 const game = ref(null); // la partita vista dal mio posto, quando è iniziata
 const timer = ref({ seconds: 0, paused: false, remainingMs: null }); // timer per mossa e pausa, dal server
@@ -66,6 +72,21 @@ const shareUrl = computed(() => `${location.origin}/r/${props.code}`);
 const missing = computed(() => Math.max(0, MIN_PLAYERS - players.value.length));
 const emptySeats = computed(() => Math.max(0, MAX_PLAYERS - players.value.length));
 const isHost = computed(() => mySeat.value === 0);
+const toSeat = computed(() => (mySeat.value !== null && gatekeeper.value === mySeat.value ? waiters.value : []));
+const newWaiters = computed(() => toSeat.value.filter((w) => !waitingSeen.value.includes(w.id)));
+const waitingText = computed(() =>
+   newWaiters.value.length === 1
+      ? `${newWaiters.value[0].name || 'Qualcuno'} aspetta di rientrare`
+      : `${newWaiters.value.length} aspettano di rientrare`,
+);
+watch(
+   () => newWaiters.value.length,
+   (now, before) => now > before && sound.pop(),
+);
+watch(
+   () => toSeat.value.length,
+   (n) => !n && (waitingOpen.value = false),
+);
 const me = computed(() => players.value.find((p) => p.seat === mySeat.value) ?? null);
 // chi non ha ancora toccato "Pronto" (l'host non conta: avviando ha già deciso)
 const notReady = computed(() => players.value.filter((p) => !p.ready && !p.host));
@@ -104,10 +125,25 @@ function handleMessage(msg) {
    if (msg.type === S.WELCOME) {
       mySeat.value = msg.seat;
       spectator.value = !!msg.spectator;
+      waiting.value = false;
       saveLastRoom(props.code, spectator.value);
       error.value = null;
+   } else if (msg.type === S.WAITING) {
+      waiting.value = true;
+      mySeat.value = null;
+      spectator.value = false;
+      game.value = null;
+      error.value = null;
+      saveLastRoom(props.code, false); // ricaricando si torna in attesa, senza ripassare da "Chi sei?"
    } else if (msg.type === S.LOBBY) {
       players.value = msg.players;
+      waiters.value = msg.waiting ?? [];
+      gatekeeper.value = msg.gatekeeper ?? null;
+      // la partita è finita o annullata mentre aspettavo: ora si entra come tutti
+      if (waiting.value && msg.phase === 'lobby') {
+         waiting.value = false;
+         socket?.reconnect();
+      }
       // il nome lo decide il server (o l'host): se è un nome della rubrica, la prossima volta si entra con quello
       if (me.value && me.value.name !== myName.value) {
          myName.value = me.value.name;
@@ -140,6 +176,7 @@ function handleMessage(msg) {
    } else if (msg.type === S.LINK_CODE) {
       linkInfo.value = { code: msg.code, expiresAt: msg.expiresAt };
    } else if (msg.type === S.SAID) {
+      if (waiting.value) return;
       showBubble(msg.seat, msg.text);
       if (msg.seat !== mySeat.value) sound.pop();
    } else if (msg.type === S.SEATS_SHUFFLED) {
@@ -254,9 +291,25 @@ function renamePlayer({ seat, name }) {
    send({ type: C.RENAME, seat, name });
 }
 
+// Chi può farlo dà a chi aspetta il posto di un giocatore (seat null: lo manda via; force: anche se risulta online)
+const admit = ({ id, seat, force = false }) => send({ type: C.ADMIT, waiting: id, seat, force });
+
+// Mentre si aspetta: si guarda soltanto, oppure si torna a "Chi sei?" (altro nome, codice da un altro dispositivo)
+function watchInstead() {
+   socket?.close();
+   waiting.value = false;
+   connect(cleanName(getSavedName()), true);
+}
+function backToWho() {
+   socket?.close();
+   waiting.value = false;
+   joined.value = false;
+}
+
 // Fatto uscire dall'host: si può rientrare (di nuovo come giocatore, o a guardare se era così)
 function rejoin() {
    kicked.value = false;
+   waiting.value = false;
    game.value = null;
    connect(myName.value || cleanName(getSavedName()), spectator.value);
 }
@@ -346,7 +399,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-   <main class="room" :class="{ wide: game, roomy: joined && !game && !kicked && !notFound }">
+   <main class="room" :class="{ wide: game, roomy: joined && !game && !kicked && !notFound && !waiting }">
       <header v-if="!game" class="page-head">
          <div>
             <router-link to="/" class="wordmark home-link" aria-label="Torna all'inizio">Sette</router-link>
@@ -462,8 +515,21 @@ onBeforeUnmount(() => {
             {{ status === 'closed' ? 'Connessione persa, riprovo…' : 'Mi collego alla stanza…' }}
          </p>
 
+         <!-- Partita già iniziata: si aspetta che chi ha creato la stanza dia il posto -->
+         <section v-if="waiting" class="panel kicked" role="status">
+            <h2>In attesa di un posto</h2>
+            <p class="muted">
+               La partita è già iniziata. Resta qui:
+               {{ players[gatekeeper ?? 0]?.name ?? 'chi ha creato la stanza' }} ti fa sedere al tuo posto.
+            </p>
+            <button type="button" class="link" @click="backToWho">
+               {{ myName ? `Non sei ${myName}?` : 'Scegli il tuo nome' }}
+            </button>
+            <button type="button" class="link" @click="watchInstead">Voglio solo guardare</button>
+         </section>
+
          <Game
-            v-if="game"
+            v-else-if="game"
             :code="code"
             :view="game"
             :players="players"
@@ -496,6 +562,9 @@ onBeforeUnmount(() => {
             @words="wordsOpen = true"
             @link-device="openLinkDevice"
             @names="renameOpen = -1"
+            :waiting="toSeat.length"
+            @waiting="waitingOpen = true"
+            @play-instead="becomePlayer"
          />
 
          <div v-else class="lobby">
@@ -747,6 +816,30 @@ onBeforeUnmount(() => {
          :info="linkInfo"
          @renew="newLinkCode"
          @close="linkOpen = false"
+      />
+
+      <!-- Qualcuno aspetta di rientrare: lo vede solo chi può farlo sedere -->
+      <div v-if="game && newWaiters.length && !waitingOpen" class="wait-notice" role="status">
+         <span class="wait-text">{{ waitingText }}</span>
+         <button type="button" class="wait-go" @click="waitingOpen = true">Fai sedere</button>
+         <button
+            type="button"
+            class="wait-x"
+            aria-label="Chiudi l'avviso"
+            @click="waitingSeen = toSeat.map((w) => w.id)"
+         >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+               <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+            </svg>
+         </button>
+      </div>
+      <WaitingDialog
+         v-if="waitingOpen && toSeat.length"
+         :waiting="toSeat"
+         :players="players"
+         :me="mySeat"
+         @admit="admit"
+         @close="waitingOpen = false"
       />
 
       <!-- L'host dà il nome ai giocatori -->
@@ -1122,6 +1215,66 @@ onBeforeUnmount(() => {
 
 .alert.toast {
    background: var(--c-danger-bg-soft);
+}
+
+/* "Sara aspetta di rientrare": come gli avvisi, galleggia in alto */
+.wait-notice {
+   position: fixed;
+   top: calc(64px + env(safe-area-inset-top));
+   left: 50%;
+   transform: translateX(-50%);
+   z-index: 1850;
+   display: flex;
+   align-items: center;
+   gap: 4px;
+   width: max-content;
+   max-width: calc(100% - 16px);
+   padding: 4px 4px 4px 16px;
+   border: 1px solid var(--c-accent);
+   border-radius: 14px;
+   background: var(--c-surface-2);
+   font-size: 0.92rem;
+   font-weight: 600;
+}
+
+.wait-text {
+   min-width: 0;
+   margin-right: 8px;
+}
+
+.wait-go,
+.wait-x {
+   flex-shrink: 0;
+   min-height: 44px;
+   border: 0;
+   border-radius: 10px;
+   font: inherit;
+   cursor: pointer;
+}
+
+.wait-go {
+   padding: 0 16px;
+   background: var(--c-accent);
+   color: var(--c-accent-ink);
+   font-weight: 700;
+}
+
+.wait-go:hover {
+   background: var(--c-accent-hover);
+}
+
+.wait-x {
+   display: grid;
+   place-items: center;
+   width: 44px;
+   background: none;
+   color: var(--c-muted);
+}
+
+.wait-go:focus-visible,
+.wait-x:focus-visible {
+   outline: 2px solid var(--c-text);
+   outline-offset: 1px;
 }
 
 .settings {

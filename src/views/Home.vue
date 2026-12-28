@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router';
 import { isValidRoomCode, ROOM_CODE_LENGTH } from '@shared/protocol.js';
 import { isValidPin } from '@shared/profile.js';
 import { createRoom, CreateError } from '@/lib/rooms.js';
-import { rememberOwner, isOwner } from '@/lib/quickWords.js';
+import { rememberOwner } from '@/lib/quickWords.js';
 import PlayingCard from '@/components/PlayingCard.vue';
 
 const router = useRouter();
@@ -154,8 +154,6 @@ function join() {
 
       <footer class="home-foot">
          <span class="signature">© 2026 · John H. Quimson</span>
-         <!-- solo sul dispositivo del creatore -->
-         <router-link v-if="isOwner" to="/admin" class="admin-link">Admin</router-link>
       </footer>
    </main>
 </template>
@@ -329,11 +327,6 @@ h1 .wordmark {
    justify-content: center;
    align-items: baseline;
    gap: 14px;
-}
-
-.admin-link {
-   font-size: 0.82rem;
-   color: var(--c-faint);
 }
 
 /* nel piede della Home la firma non si sposta da sola */

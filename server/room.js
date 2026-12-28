@@ -10,6 +10,10 @@ import {
    ERRORS,
    TURN_SECONDS_OPTIONS,
    MAX_SPECTATORS,
+   MAX_WAITING,
+   PING,
+   PONG,
+   PRESENCE_STALE_MS,
    cleanName,
    cleanStake,
    cleanSay,
@@ -30,6 +34,7 @@ import {
    ACTIONS,
 } from '../shared/game.js';
 import { assignName, rosterName, isTaken, SPECTATOR_LABEL } from '../shared/names.js';
+import { isVacant, canGive, gatekeeperSeat } from '../shared/waiting.js';
 import { botAction, botDelayMs } from '../shared/bot.js';
 import { shuffle, ranking } from '../shared/rules.js';
 import { seatStats } from '../shared/stats.js';
@@ -66,6 +71,7 @@ const BOT_NAMES = [
    'JJLO',
    'Kosovara',
 ];
+const PRESENCE_CHECK_MS = 30 * 1000; // ogni quanto si guarda chi non risponde più
 const ROOM_TTL_MS = 6 * 60 * 60 * 1000; // una stanza rimasta vuota per 6 ore viene chiusa e cancellata
 
 /** Lo stato di una stanza nuova (e di una stanza appena chiusa). */
@@ -96,15 +102,48 @@ export class Room extends Server {
    async onStart() {
       // il merge tiene valide anche le stanze salvate prima che esistesse `game`
       this.state = { ...this.state, ...(await this.ctx.storage.get(STATE_KEY)) };
+      this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
    }
 
    /**
-    * Un solo allarme per stanza: scatta alla prima di due scadenze, il turno in corso (timer e bot)
-    * e la chiusura di una stanza abbandonata.
+    * Chiude le connessioni che non rispondono più: così un giocatore sparito risulta scollegato anche se il suo
+    * dispositivo non ha potuto salutare. Chi non ha mai mandato PING (app vecchia) non si tocca.
+    */
+   async sweep() {
+      const limit = Date.now() - PRESENCE_STALE_MS;
+      let closed = false;
+      for (const ws of this.ctx.getWebSockets()) {
+         const last = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+         if (ws.readyState !== WebSocket.OPEN || !last || last.getTime() > limit) continue;
+         ws.close(4001, 'stale'); // se è ancora vivo, l'app si ricollega da sola
+         closed = true;
+      }
+      if (!closed) return;
+      this.broadcastLobby();
+      await this.noteEmpty();
+   }
+
+   /** Se non c'è più nessuno collegato parte il conto alla rovescia per chiudere la stanza. */
+   async noteEmpty(excludeId) {
+      if ([...this.getConnections()].some((c) => c.id !== excludeId)) return;
+      if (!this.state.players.length || this.state.emptySince !== null) return;
+      this.state.emptySince = Date.now();
+      await this.save();
+      await this.schedule();
+   }
+
+   /**
+    * Un solo allarme per stanza: scatta alla prima scadenza tra il turno in corso (timer e bot), la chiusura di una
+    * stanza abbandonata e, se c'è qualcuno collegato, il prossimo controllo di chi non risponde più.
     */
    async schedule() {
       const { deadline, emptySince } = this.state;
-      const times = [deadline, emptySince === null ? null : emptySince + ROOM_TTL_MS].filter((t) => t !== null);
+      const someone = [...this.getConnections()].length > 0;
+      const times = [
+         deadline,
+         emptySince === null ? null : emptySince + ROOM_TTL_MS,
+         someone ? Date.now() + PRESENCE_CHECK_MS : null,
+      ].filter((t) => t !== null);
       if (times.length) await this.ctx.storage.setAlarm(Math.min(...times));
       else await this.ctx.storage.deleteAlarm();
    }
@@ -146,6 +185,8 @@ export class Room extends Server {
          return this.reject(conn, ERRORS.NOT_FOUND, 'Questa stanza non esiste. Chiedi il link a chi la crea.');
       }
       await this.markActive();
+      await this.sweep();
+      await this.schedule();
 
       let player = this.state.players.find((p) => p.token === token);
 
@@ -188,7 +229,7 @@ export class Room extends Server {
 
       if (!player) {
          if (this.state.phase !== 'lobby') {
-            return this.reject(conn, ERRORS.GAME_STARTED, 'La partita è già iniziata.');
+            return this.wait(conn, token, rosterName(name, roster) ?? '');
          }
          if (this.state.players.length >= MAX_PLAYERS) {
             return this.reject(conn, ERRORS.ROOM_FULL, `La stanza è piena (massimo ${MAX_PLAYERS}).`);
@@ -213,18 +254,13 @@ export class Room extends Server {
 
    async onClose(conn) {
       this.broadcastLobby(conn.id);
-      // se era l'ultimo collegato, parte il conto alla rovescia per chiudere la stanza
-      const others = [...this.getConnections()].filter((c) => c.id !== conn.id);
-      if (!others.length && this.state.players.length && this.state.emptySince === null) {
-         this.state.emptySince = Date.now();
-         await this.save();
-         await this.schedule();
-      }
+      await this.noteEmpty(conn.id);
    }
 
    async onMessage(conn, raw) {
       // chi era già collegato quando è partita la manutenzione viene chiuso alla prima mossa
       if (MAINTENANCE) return conn.close(4003, 'maintenance');
+      await this.sweep(); // durante il gioco l'allarme si sposta di continuo: si controlla anche qui
       const player = this.state.players.find((p) => p.token === conn.state?.token);
       let msg;
       try {
@@ -251,12 +287,82 @@ export class Room extends Server {
       if (msg.type === C.KICK) return this.kick(conn, player, msg);
       if (msg.type === C.SHOW_CARDS) return this.showCards(conn, player, msg);
       if (msg.type === C.ADD_BOT) return this.addBot(conn, player);
+      if (msg.type === C.ADMIT) return this.admit(conn, player, msg);
       if (msg.type === C.SAY) return this.say(conn, player, msg);
       if (msg.type === C.LINK_CODE) return this.linkCode(conn, player);
       return this.deny(conn, ERRORS.BAD_REQUEST, 'Messaggio non previsto.');
    }
 
    // ---------- azioni ----------
+
+   /** Partita iniziata e dispositivo mai visto: non si entra e non si vede niente, si aspetta un posto. */
+   wait(conn, token, name) {
+      if (this.waitingList().filter((w) => w.token !== token).length >= MAX_WAITING) {
+         return this.reject(conn, ERRORS.ROOM_FULL, 'C’è già troppa gente in attesa.');
+      }
+      conn.setState({ token, waiting: true, name });
+      this.send(conn, { type: S.WAITING });
+      this.broadcastLobby();
+   }
+
+   /** Chi aspetta un posto (una voce per dispositivo, anche con più schede aperte). */
+   waitingList(excludeId) {
+      const seen = new Map();
+      for (const c of this.getConnections()) {
+         if (!c.state?.waiting || c.id === excludeId || seen.has(c.state.token)) continue;
+         seen.set(c.state.token, { id: c.id, token: c.state.token, name: c.state.name });
+      }
+      return [...seen.values()];
+   }
+
+   /**
+    * Fa sedere chi aspetta al posto di un giocatore (o lo manda via, con `seat: null`). Il posto passa al dispositivo
+    * nuovo: nome, carte e punti restano; se il dispositivo di prima c'è ancora o ricompare, finisce lui in attesa.
+    * Se il giocatore risulta collegato serve `force`: chi decide ha confermato che è una connessione rimasta appesa.
+    */
+   async admit(conn, player, msg) {
+      const online = this.onlineTokens();
+      if (player.seat !== gatekeeperSeat(this.state.players, online)) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, 'Lo decide chi ha creato la stanza.');
+      }
+      const waiter = this.waitingList().find((w) => w.id === msg.waiting);
+      if (!waiter) return this.deny(conn, ERRORS.BAD_REQUEST, 'Non è più in attesa.');
+      const devices = [...this.getConnections()].filter((c) => c.state?.token === waiter.token);
+      if (msg.seat === null) {
+         for (const c of devices) this.reject(c, ERRORS.KICKED, 'Sei stato rimosso dalla stanza.');
+         return this.broadcastLobby();
+      }
+
+      const target = this.state.players.find((p) => p.seat === msg.seat);
+      if (this.state.phase !== 'playing' || !target) {
+         return this.deny(conn, ERRORS.BAD_REQUEST, 'Giocatore non trovato.');
+      }
+      if (!canGive(target, player.seat)) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, `Il posto di ${target.name} non si può dare.`);
+      }
+      // tra il tocco e adesso può essere tornato: senza conferma non lo si butta fuori
+      if (!isVacant(target, online) && msg.force !== true) {
+         return this.deny(conn, ERRORS.NOT_ALLOWED, `${target.name} è tornato online.`);
+      }
+      const before = [...this.getConnections()].filter((c) => c.state?.token === target.token);
+      const wasBot = target.bot === true;
+      this.state.links = Object.fromEntries(
+         Object.entries(this.state.links ?? {}).filter(([, l]) => l.token !== target.token),
+      );
+      target.token = waiter.token;
+      target.bot = false;
+      this.state.cardViewers = this.state.cardViewers.filter((t) => t !== waiter.token); // ora gioca
+      if (wasBot && currentTurn(this.state.game) === target.seat) await this.arm();
+      await this.save();
+      // se dietro c'era davvero qualcuno, la sua app si ricollega da sola e va in attesa; una connessione morta sparisce
+      for (const c of before) c.close(4001, 'replaced');
+      for (const c of devices) {
+         c.setState({ token: waiter.token });
+         this.send(c, { type: S.WELCOME, seat: target.seat, spectator: false });
+         this.sendGame(c);
+      }
+      this.broadcastLobby();
+   }
 
    /** Codice per continuare da un altro dispositivo: vale 10 minuti e una volta sola. Lo vede solo chi l'ha chiesto. */
    async linkCode(conn, player) {
@@ -354,7 +460,11 @@ export class Room extends Server {
    onRequest(request) {
       if (request.method !== 'GET') return new Response('Method not allowed', { status: 405 });
       const names = [...this.state.players, ...this.spectatorList()].map((p) => p.name);
-      return Response.json({ names }, { headers: { 'cache-control': 'no-store' } });
+      // a partita iniziata si può toccare anche un nome già dentro: è qualcuno che torna, e va in attesa di un posto
+      const started = this.state.phase !== 'lobby';
+      const online = this.onlineTokens();
+      const away = started ? this.state.players.filter((p) => isVacant(p, online)).map((p) => p.name) : [];
+      return Response.json({ names, away, started }, { headers: { 'cache-control': 'no-store' } });
    }
 
    /** L'host dà il nome a un giocatore (nessuno cambia il proprio). A partita finita no: è già nello storico. */
@@ -756,6 +866,7 @@ export class Room extends Server {
    /** Tempo scaduto: il server gioca al posto di chi non ha mosso. */
    async onAlarm() {
       const s = this.state;
+      await this.sweep();
 
       // stanza abbandonata da troppo tempo (e ancora vuota): si chiude
       if (s.emptySince !== null && Date.now() >= s.emptySince + ROOM_TTL_MS && ![...this.getConnections()].length) {
@@ -862,9 +973,12 @@ export class Room extends Server {
                name,
                cards: this.state.cardViewers.includes(token),
             })),
+            waiting: this.waitingList(excludeId).map(({ id, name }) => ({ id, name })),
+            gatekeeper: gatekeeperSeat(this.state.players, online),
             players: this.state.players.map((p) => ({
                seat: p.seat,
                name: p.name,
+               vacant: isVacant(p, online),
                online: p.bot ? true : online.has(p.token),
                host: p.seat === 0,
                bot: p.bot === true,
